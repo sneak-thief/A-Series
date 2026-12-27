@@ -337,6 +337,24 @@ void run_made_up()
     });
     juce::Thread::sleep(200);
     themes.deleteRecursively();
+    // the filter types: the menu goes as the sampler's knob does, and LowPass3 is stored as 7 (issue #22)
+    juce::StringArray types;
+    bool picked_lp3 = false;
+    ui([&] {
+        std::function<juce::ComboBox*(juce::Component&)> box = [&](juce::Component& c) -> juce::ComboBox* {
+            if (auto* b = dynamic_cast<juce::ComboBox*>(&c); b && b->getTitle() == "Filter type") return b;
+            for (auto* k : c.getChildren()) if (auto* r = box(*k)) return r;
+            return nullptr;
+        };
+        if (auto* b = box(*view)) {
+            for (int i = 0; i < std::min(6, b->getNumItems()); i++) types.add(b->getItemText(i));
+            b->setSelectedItemIndex(3, juce::sendNotificationSync);
+            picked_lp3 = true;
+        }
+    });
+    check(types == juce::StringArray{"Bypass", "LowPass1", "LowPass2", "LowPass3", "HiPass1", "HiPass2"}, "the filter menu in the sampler's order");
+    check(picked_lp3 && value(m, "PIANO C1", "Filter type") == 7, "LowPass3 is stored as 7");
+    ui([&] { view->undo(); });
     bool set = false;
     ui([&] { set = view->set_shown("Cutoff", 33); });
     check(set && value(m, "PIANO C1", "Cutoff") == 33 && value(m, "PIANO C2", "Cutoff") == 33 && value(m, "PIANO C3 soft", "Cutoff") == 33 && value(m, "PIANO C4", "Cutoff") == 70, "a change goes to the selected zones only");

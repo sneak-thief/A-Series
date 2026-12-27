@@ -352,7 +352,9 @@ void Knob::mouseWheelMove(const juce::MouseEvent& e, const juce::MouseWheelDetai
 // ==================================================================================================== choice, switch, number, bar
 Choice::Choice(P p, bool label) : Control(std::move(p)), label_(label)
 {
-    for (int v = p_->min; v <= p_->max; v++) box_.addItem(p_->text(v).isEmpty() ? juce::String(v) : p_->text(v), v - p_->min + 1);
+    const auto add = [this](int v) { box_.addItem(p_->text(v).isEmpty() ? juce::String(v) : p_->text(v), v - p_->min + 1); };
+    if (p_->order.empty()) for (int v = p_->min; v <= p_->max; v++) add(v);
+    else for (int v : p_->order) if (v >= p_->min && v <= p_->max) add(v);
     box_.onChange = [this] { const int id = box_.getSelectedId(); if (id > 0) p_->put(id - 1 + p_->min); };
     box_.setTitle(p_->label);
     addAndMakeVisible(box_);
@@ -571,7 +573,9 @@ double FilterGraph::response_db(int type, double x, double cutoff, double reso, 
     const auto hp = [&](double c, double qq) { const double w = std::exp2((c - x) * 10); return -10 * std::log10((1 - w * w) * (1 - w * w) + w * w / (qq * qq)); };
     const auto bump = [&](double c, double db) { const double o = (x - c) * 10; return db * std::exp(-o * o / (0.15 + 1.5 * (1 - reso))); };
     const double c2 = cutoff + dist * 0.5;
-    switch (type) {
+    // the cases are numbered in the menu's order; the stored values have LowPass3 at 7, not 3
+    const int shape = type == 7 ? 3 : type >= 3 && type <= 6 ? type + 1 : type;
+    switch (shape) {
     case 1: case 2: case 3: return lp(cutoff, q);
     case 4: case 5: return hp(cutoff, q);
     case 6: return bump(cutoff, 30) - 30 + 6 * reso;

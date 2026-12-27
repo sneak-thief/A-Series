@@ -22,6 +22,7 @@ struct Param {
     bool note = false;                                 // a key: C3 ...
     bool bank = false;                                 // (the value is the sample bank's)
     ed::Show show;
+    std::vector<int> order;                            // a menu's order where it is not the values' (empty: min..max)
     std::function<std::optional<int>()> get;
     std::function<bool()> mixed;                       // the zones selected differ
     std::function<void(int)> set;

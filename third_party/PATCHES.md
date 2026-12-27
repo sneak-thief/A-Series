@@ -61,3 +61,6 @@ RS7007's RS7000 (SWP30B) calibrations, not upstream's.  On top of it:
   a thread of its own while the interpreter goes on (16 samples after the last write; `SMU2000_MEG_ASYNC=0` compiles on the
   chip's thread as before, after 64).  The compiler reads a copy of the program, never the running chip's values.
   `meg_jit_changed()` replaces `meg_jit_invalidate()`; the op table's padding is cleared so that tables compare byte for byte.
+* `swp30.cpp`, "A4000 patch", also only with the A4000 wave port: internal port 0x6xx / 0x7xx reads the voice's play position and
+  whether it is playing (it read "always playing, position 0"). The firmware waits for voice 63 to stop before a time stretch, and
+  reads the position for S-CATCH / E-CATCH (issue #21).

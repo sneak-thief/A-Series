@@ -3223,7 +3223,22 @@ u16 swp30_device::internal_r()
 		return 0x0000;
 
 	case 6:
+		// A4000 patch: the channel's play position, high part (0x600) and low part (0x700).  Bit 15 = the voice is playing,
+		// bit 14 = the position is before the loop point, bits 13-8 = position bits 18-23.  The A4000 firmware (0x169B52)
+		// waits for voice 63 to stop before a resample such as time stretch, and reads the position for S-CATCH / E-CATCH.
+		// Read as always playing at 0, the time stretch never started.
+		if(m_a4000_wave_port) {
+			if(!m_envelope[chan].active() || m_streaming[chan].m_done)
+				return 0;
+			const s32 pos = m_streaming[chan].m_pos;
+			return 0x8000 | (pos < 0 ? 0x4000 : 0) | (((u32(pos) >> 18) & 0x3f) << 8);
+		}
 		return 0x8000;
+
+	case 7:
+		if(m_a4000_wave_port)   // A4000 patch: position bits 2-17
+			return (u32(m_streaming[chan].m_pos) >> 2) & 0xffff;
+		break;
 	}
 
 	logerror("internal_r port %x channel %02x sample %d\n", m_internal_adr >> 8, m_internal_adr & 0x1f, m_meg->m_sample_counter);

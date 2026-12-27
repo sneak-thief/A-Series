@@ -820,6 +820,7 @@ struct EditorView::Impl : EditorHost, private juce::Timer, private juce::MouseLi
         p->max = s.max;
         p->note = s.note != 0;
         p->show = ed::sample_show(s);
+        if (s.p2 == 21) p->order = {0, 1, 2, 7, 3, 4, 5, 6, 8, 9, 10, 11, 12, 13, 14, 15, 16};   // filter type: as the sampler's knob goes
         p->bank = from_bank(z, s);
         p->neutral = s.p2 == 50 ? 64 : s.min < 0 && s.max > 0 ? 0 : s.min;
         p->resettable = s.p2 == 50 || (s.min < 0 && s.max > 0);

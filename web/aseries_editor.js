@@ -175,8 +175,10 @@
   const OUT1 = ["off", "StereoOut", "Effect 1", "Effect 2", "Effect 3", "AsgnOut L&R", "AsgnOut 1&2", "AsgnOut 3&4", "AsgnOut 5&6", "DIG&OPT", "Effect 4", "Effect 5", "Effect 6"];
   const OUT2 = ["off", "AsgnOut L&R", "AsgnOut 1&2", "AsgnOut 3&4", "AsgnOut 5&6", "DIG&OPT", "StereoOut", "Effect 1", "Effect 2", "Effect 3", "Effect 4", "Effect 5", "Effect 6"];
   const FXOUT = ["StereoOut", "AsgnOut L&R", "AsgnOut 1&2", "AsgnOut 3&4", "AsgnOut 5&6", "DIG&OPT"];
-  const FILTER = ["Bypass", "LowPass1", "LowPass2", "LowPass3", "HiPass1", "HiPass2", "BandPass", "BandElim", "Peak1", "Peak2", "2Peaks", "2Dips",
+  // by stored value: LowPass3 is 7.  FILTER_ORDER is the order the sampler's knob goes through them (and the menus show).
+  const FILTER = ["Bypass", "LowPass1", "LowPass2", "HiPass1", "HiPass2", "BandPass", "BandElim", "LowPass3", "Peak1", "Peak2", "2Peaks", "2Dips",
     "DualLPFs", "LPF+Peak", "DualHPFs", "HPF+Peak", "LPF+HPF"];
+  const FILTER_ORDER = [0, 1, 2, 7, 3, 4, 5, 6, 8, 9, 10, 11, 12, 13, 14, 15, 16];
   const BEND = ["Normal", "Slow", "Slow&Rev", "Stop", "Stop&Rev", "Up2Dwn3", "Up2Dwn4", "Up2Dwn5", "Up2Dwn12", "Up3Dwn2", "Up3Dwn4", "Up3Dwn5", "Up3Dwn12", "Up&Dwn12"];
   const LOOP = ["--> to the end", "-→0 loop", "→0→ loop, then to the end", "←-- reverse", "One→ one shot", "One← reverse one shot"];
   const SFUNC = ["off", "PitchModDepth", "AmpModDepth", "CutoffModDepth", "Cutoff Bias", "Fltr Q/Width", "Pan Bias", "Pitch Bias", "Level", "LFO Speed", "LFO Delay",
@@ -192,7 +194,7 @@
   const panName = (v) => (v === 0 ? "C" : v < 0 ? "L" + -v : "R" + v);
   const db = (v) => signed(v) + " dB";
   const SFMT = {                                          // sample parameters (by P2) that read better as names or units
-    3: { fmt: chName }, 4: { labels: BEND }, 12: { labels: LOOP }, 21: { labels: FILTER }, 34: { fmt: panName },
+    3: { fmt: chName }, 4: { labels: BEND }, 12: { labels: LOOP }, 21: { labels: FILTER, order: FILTER_ORDER }, 34: { fmt: panName },
     42: { labels: ["off", "=Pgm", "rate (fingered)", "rate (full time)", "time (fingered)", "time (full time)"] }, 48: { fmt: (v) => (v ? String(v) : "off") },
     49: { fmt: (v) => VT.EQF[v] || v }, 50: { fmt: (v) => db(v - 64) }, 51: { fmt: (v) => (v / 10).toFixed(1) }, 69: { labels: ["rate", "hold", "rate2"] },
     70: { labels: ["Saw", "Triangle", "Square", "S/H"] }, 79: { labels: OUT1 }, 81: { labels: OUT2 }, 85: { labels: ["Peak/dip", "Low shelf", "High shelf"] },
@@ -874,7 +876,7 @@
         row.classList.add("sel");
         const lab = document.createElement("label"), s = document.createElement("select");
         lab.textContent = label; lab.htmlFor = id; s.id = id;
-        for (let v = min; v <= max; v++) { const o = document.createElement("option"); o.value = v; o.textContent = opt.labels[v] !== undefined ? opt.labels[v] : String(v); s.appendChild(o); }
+        for (const v of opt.order || Array.from({ length: max - min + 1 }, (_, i) => min + i)) { const o = document.createElement("option"); o.value = v; o.textContent = opt.labels[v] !== undefined ? opt.labels[v] : String(v); s.appendChild(o); }
         if (value === undefined || value < min || value > max) { const o = document.createElement("option"); o.value = value; o.textContent = value === undefined ? "?" : String(value); s.prepend(o); }
         s.value = value; s.onchange = () => onSet(+s.value);
         row.append(lab, s); return row;
