@@ -163,10 +163,12 @@ public:
     // The bus: SCSI 0 a hard-disk image, 1 INTERNAL (always there), the folder drive on its id (2, 3, 5, 6), 4 a CD-ROM image.
     static constexpr int kHdId = 0, kInternalId = 1, kCdId = 4;
     // a file of the library, as it is: a floppy image into the drive, a CD image on SCSI 4, a disk image on SCSI 0; a zip (or any other
-    // file: a WAV, say) as a floppy made of its files when they fit, its changes saved to NAME.img beside it, else as a hard-disk
+    // file) as a floppy made of its files when they fit, its changes saved to NAME.img beside it, else as a hard-disk
     // image NAME.hds made beside it (the zip itself is never changed; NAME.img / NAME.hds, once there, are what it loads from then on)
+    // The browser does not come here with a WAV or AIFF file: it loads that into memory (EditorModel::load_file).  A project saved
+    // while such a file's floppy was in the drive still restores it through here.
     juce::String open_file(const juce::File& f);       // a note for the browser's footer
-    // what open_file would do with f: "FLOPPY", "FLOPPY (NAME.img)", "HARD DISK", "HARD DISK (NAME.hds)" ("" for an image)
+    // what SELECT in the browser would do with f: "MEMORY", "FLOPPY", "FLOPPY (NAME.img)", "HARD DISK", "HARD DISK (NAME.hds)" ("" for an image)
     juce::String plan_for(const juce::File& f) const;
     juce::String insert_floppy(const juce::File& f);   // a floppy image
     juce::String eject_floppy();
@@ -188,6 +190,8 @@ public:
     juce::String backup_dir_name() const { return backup_dir().getFullPathName(); }
     juce::String last_note() const;
     void note(const juce::String& s);
+    // message thread: a window closed while a file was loading leaves its EditorModel here to finish (the next window takes it)
+    std::shared_ptr<class EditorModel> held_model;
 
     static juce::File settings_dir();
 

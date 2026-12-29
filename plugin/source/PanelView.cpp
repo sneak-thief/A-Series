@@ -397,7 +397,8 @@ struct PanelView::Impl {
             if (is_in(it.file)) {                       // the floppy in the drive, or an image on the bus: out
                 if (it.file == mounted_floppy()) show(proc.eject_floppy());
                 else show(proc.unmount(it.file.getFileName() == proc.cd_name() ? Processor::kCdId : Processor::kHdId));
-            } else show(proc.open_file(it.file));
+            } else if (view.on_load_audio && audio_name(it.file.getFileName().toStdString())) view.on_load_audio(it.file);
+            else show(proc.open_file(it.file));
             plans.clear();
             refresh_list(true);
             return;

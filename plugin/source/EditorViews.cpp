@@ -215,7 +215,7 @@ void MapView::mouseDown(const juce::MouseEvent& e)
         h_.select(keys, keys.empty() ? ZoneKey{"", -1} : *keys.begin());
         return;
     }
-    if (!add && !was_picked_) keys.clear();
+    if (!add && (!was_picked_ || (h_.bank_picked && !e.mods.isPopupMenu()))) keys.clear();   // (a bank's samples move one at a time)
     keys.insert(k);
     h_.select(keys, k);
     if (e.mods.isPopupMenu()) { grab_ = 0; h_.zone_menu(h_.axis.key_at(e.position.x, float(getWidth()))); return; }

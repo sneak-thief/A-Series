@@ -165,6 +165,7 @@ Processor::Processor()
 
 Processor::~Processor()
 {
+    held_model.reset();                                // (its thread talks to the engine)
     alive_->store(false, std::memory_order_release);
     keeper_quit_ = true;
     if (keeper_.joinable()) keeper_.join();
@@ -1695,6 +1696,7 @@ juce::File made_disk_file(const juce::File& f) { return f.getSiblingFile(f.getFi
 
 juce::String Processor::plan_for(const juce::File& f) const
 {
+    if (audio_name(f.getFileName().toStdString())) return "MEMORY";
     const FileKind kind = file_kind(f.getFileName().toStdString(), uint64_t(std::max<juce::int64>(0, f.getSize())));
     if (kind == FileKind::Floppy || kind == FileKind::CdRom || kind == FileKind::Disk || (kind != FileKind::Zip && is_cd_image(path_of(f)))) return {};
     const juce::File fi = made_floppy_file(f), hd = made_disk_file(f);

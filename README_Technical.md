@@ -177,6 +177,8 @@ memory). The project keeps whether it is open, where it is, its size and Size.
   an edge, the zone, or the root marker (the triangle). Click again to reach a zone underneath. Arrow keys move the selection
   (shift: an octave, or 12 velocities), Delete removes it. Cmd/ctrl-scroll or pinch zooms, scroll moves. A right-click has the
   mapping tools: one key each, fill the gaps, velocity layers, root from the sample's name.
+  Clicking a bank in the browser selects its samples, but a drag, an arrow key, the root key and the key and velocity
+  ranges then change one sample at a time, as a bank has none of its own.
 - **Zones:** the same zones as a table; drag or type the values.
 - **Waveform:** the start, end and loop points to drag, with snap to zero crossings and a view of the loop's join. The wave is
   copied straight out of the emulated sample memory, in well under a second at any length. Only when the firmware's record of it is not
@@ -237,16 +239,23 @@ The **library folder** (Settings) and its subfolders (`..` goes up). Every line 
 | `FD` | A floppy image | In the floppy drive |
 | `HD` | A hard-disk image | On SCSI 0 (the A4000's writes go into the file at once) |
 | `CD` | A CD image | On SCSI 4 |
-| `ZIP`, `WAV`, `AIF`, `FILE` | A zip, or any other file | On a floppy made of its files, or a hard disk if they don't fit (below) |
+| `WAV`, `AIF` | A sound file | In the sampler's memory, as a sample (below) |
+| `ZIP`, `FILE` | A zip, or any other file | On a floppy made of its files, or a hard disk if they don't fit (below) |
 | `DIR` | A folder | Opens it |
 | `RECENT` | (at the top) Floppies inserted from anywhere with Settings' Floppy Manager | In the floppy drive |
 
-- The footer says what SELECT will do with the line: `-> FLOPPY`, `-> HARD DISK`, `-> CD-ROM, SCSI 4`.
+- The footer says what SELECT will do with the line: `-> MEMORY`, `-> FLOPPY`, `-> HARD DISK`, `-> CD-ROM, SCSI 4`.
 - `*` marks what is in. SELECT on something that is in takes it out.
 - **Zips and other files:** a zip that is an A3000 / A4000 volume uses the files beside `YAMAHA.SYM`; otherwise all of them.
   - If they fit on a floppy, they become one, and its changes are saved to `NAME.img` beside the zip.
   - If not, they become a hard-disk image `NAME.hds` beside it, put on SCSI 0.
   - The zip itself is never changed. Once `NAME.img` / `NAME.hds` exists, the zip loads from it, with what the A4000 saved.
+- **WAV and AIFF files** go straight into memory; no floppy or disk image is made of them. The sample is in no program yet, and the
+  footer gives its name. It goes in the same way as a file dropped on the editor's map (below): the plug-in presses the sampler's
+  DISK > Import keys, so leave the panel alone until the footer says `Loaded`. The sampler is left on its PLAY page. Selecting the
+  same file again loads a second copy, under a new name.
+  - Versions up to 0.7.12 made a `NAME.hds` or `NAME.img` beside a sound file. The plug-in no longer uses these for the sound file.
+    They can be deleted if nothing was saved to them (take them out first), or loaded like any disk image.
 
 #### DRIVES
 

@@ -1500,16 +1500,43 @@ void EditorModel::import_files(std::vector<juce::File> files, const std::string&
     });
 }
 
+void EditorModel::load_file(const juce::File& f)
+{
+    loads_++;
+    proc.note("Loading " + f.getFileName() + juce::String::fromUTF8("\xe2\x80\xa6"));
+    job([this, f] {
+        Turbo t(proc);
+        // the names in the sampler now (the panel may have made samples since the memory was last read, or it never was)
+        const Bytes ol = request_bulk("OL", "Object List");
+        std::set<std::string> taken;
+        for (size_t k = 0; k + 17 <= ol.size(); k += 17) taken.insert(lower(trim_name(dec(&ol[k + 1], 16))));
+        const std::string name = transfer_job({f}, taken).front();
+        bool read;                                     // the editor shows the memory: the new sample joins its list
+        {
+            std::lock_guard<std::recursive_mutex> l(m);
+            read = !programs.empty();
+            if (read) objects.push_back({16, name});
+        }
+        if (read) read_sample(name, true);
+        loads_--;
+        proc.note("Loaded " + juce::String(name) + " into memory");
+        status("", false);
+        changed();
+    }, [this](const std::string& e) {
+        loads_--;
+        proc.note(e);
+        status(e, false);
+    });
+}
+
 // Files in through an emulated disk: the firmware's own import (DISK, Import) reads them over SCSI in a moment, where SysEx would take
 // seconds per second of sound (FINDINGS 22).  The files go as 16-bit WAVs onto a FAT16 volume on a free SCSI id, a key script mounts
 // it and imports each file, and SysEx then puts the new samples into the program and maps them.  The sampler names a sample after its
 // file's 8.3 name, so the names are 8 characters.
-std::vector<std::string> EditorModel::import_job(const std::vector<juce::File>& files, const std::string& prog_no, int key)
+std::vector<std::string> EditorModel::transfer_job(const std::vector<juce::File>& files, std::set<std::string> taken)
 {
     struct Item { std::string name; Bytes bytes; };
     std::vector<Item> items;
-    std::set<std::string> taken;
-    { std::lock_guard<std::recursive_mutex> l(m); for (const auto& o : objects) taken.insert(lower(o.name)); }
     for (const auto& f : files) { Item it; it.bytes = wav_bytes(parse_audio(f)); it.name = short_name(f, taken); items.push_back(std::move(it)); }
     status("Bringing in " + juce::String(int(items.size())) + (items.size() == 1 ? " file…" : " files…"), true);
     const int id = proc.ed_free_id();
@@ -1556,31 +1583,39 @@ std::vector<std::string> EditorModel::import_job(const std::vector<juce::File>& 
         std::string f2;
         while (proc.ed_keys_state(f2) == 0 && std::chrono::steady_clock::now() < until && !quit_) sleep_ms(20);
     }
-    // into the program, mapped: one file over the keyboard with its root where it was dropped, several one key each from there
     const Bytes ol = request_bulk("OL", "Object List");
     std::set<std::string> have;
     for (size_t k = 0; k + 17 <= ol.size(); k += 17) have.insert(lower(trim_name(dec(&ol[k + 1], 16))));
     std::string missing;
     for (const auto& it : items) if (!have.count(lower(it.name))) missing += (missing.empty() ? "" : ", ") + it.name;
     if (!missing.empty()) throw Fail("the sampler did not import " + missing + " (is it on a DISK page with a box open?)");
-    { std::lock_guard<std::recursive_mutex> l(m); for (const auto& it : items) objects.push_back({16, it.name}); }
+    std::vector<std::string> names;
+    for (const auto& it : items) names.push_back(it.name);
+    return names;
+}
+
+std::vector<std::string> EditorModel::import_job(const std::vector<juce::File>& files, const std::string& prog_no, int key)
+{
+    std::set<std::string> taken;
+    { std::lock_guard<std::recursive_mutex> l(m); for (const auto& o : objects) taken.insert(lower(o.name)); }
+    const std::vector<std::string> names = transfer_job(files, taken);
+    // into the program, mapped: one file over the keyboard with its root where it was dropped, several one key each from there
+    { std::lock_guard<std::recursive_mutex> l(m); for (const auto& n : names) objects.push_back({16, n}); }
     // a note in a file's name (C3, F#2) is where that file goes, when every file has one; otherwise one key each from `key`
     std::vector<int> named;
     for (const auto& f : files) named.push_back(zonetemplate::note_from_name(f.getFileNameWithoutExtension().toStdString()));
     const bool by_name = !named.empty() && std::all_of(named.begin(), named.end(), [](int n) { return n >= 0; });
-    for (size_t i = 0; i < items.size(); i++) {
-        const int k = by_name ? named[i] : std::min(127, key + int(i)), lo = items.size() == 1 ? 0 : k, hi = items.size() == 1 ? 127 : k;
-        midi(obj_link(prog_no, 20, items[i].name, 16, true));
+    for (size_t i = 0; i < names.size(); i++) {
+        const int k = by_name ? named[i] : std::min(127, key + int(i)), lo = names.size() == 1 ? 0 : k, hi = names.size() == 1 ? 127 : k;
+        midi(obj_link(prog_no, 20, names[i], 16, true));
         sleep_ms(150);
-        midi(cat({obj_select(items[i].name, 16), obj_edit({2, 6, 0}, uint32_t(k), 1), obj_edit({2, 6, 1}, uint32_t(k), 1), obj_edit({2, 11}, uint32_t(lo), 1),
+        midi(cat({obj_select(names[i], 16), obj_edit({2, 6, 0}, uint32_t(k), 1), obj_edit({2, 6, 1}, uint32_t(k), 1), obj_edit({2, 11}, uint32_t(lo), 1),
                   obj_edit({2, 10}, uint32_t(hi), 1)}));
         sleep_ms(60);
     }
     read_program(prog_no);
-    for (const auto& it : items) read_sample(it.name, true);
+    for (const auto& n : names) read_sample(n, true);
     load_program_objects(prog_no);
-    std::vector<std::string> names;
-    for (const auto& it : items) names.push_back(it.name);
     return names;
 }
 

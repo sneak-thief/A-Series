@@ -125,6 +125,10 @@ public:
     std::string bank_of_sample(const std::string& sample) { std::lock_guard<std::recursive_mutex> l(m); auto it = bank_of.find(sample); return it == bank_of.end() ? std::string() : it->second; }
     bool in_program(const std::string& prog_no, const std::string& name, int type);
     void import_files(std::vector<juce::File> files, const std::string& prog_no, int key);
+    // A WAV / AIFF file picked in the panel's file browser: into the sampler's memory by its Import, in no program and with no disk
+    // image made; the outcome goes to the browser's footer (Processor::note).  loading(): a file is still on its way.
+    void load_file(const juce::File& f);
+    bool loading() const { return loads_ > 0; }
     bool reading_params(const std::string& prog_no) const { return reading_pp_ == prog_no; }
     // reads the zone's wave from the sampler and sets its start, end and loop: 0 trims the silence, 1 also loops the whole of what is
     // left (phrases), 2 also finds a sustain loop (tones), 3 loops whole 4/4 bars from the first hit (beats) at `bpm` (0: the tempo
@@ -210,6 +214,9 @@ private:
     void read_program_params_job(const std::string& prog_no);
     void set_param_now(const Zone& z, const SampleParam& p, int v);
     std::vector<std::string> import_job(const std::vector<juce::File>& files, const std::string& prog_no, int key);
+    // the files as samples in the sampler's memory (import_job's first part); their names, none of them in `taken` (lower case)
+    std::vector<std::string> transfer_job(const std::vector<juce::File>& files, std::set<std::string> taken);
+    std::atomic<int> loads_{0};
     std::vector<int16_t> read_wave(const std::string& wave);   // the 16-bit words of a wave
     void send_bulk(const std::string& kind, const std::string& name, const Bytes& data);   // a bulk dump to the sampler (Bulk Protect off)
     std::string program_for(const std::string& sample);   // a new program (the first empty one) named after the sample, with only it

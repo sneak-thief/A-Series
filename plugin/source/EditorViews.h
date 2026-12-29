@@ -4,6 +4,7 @@
 
 #include <juce_gui_basics/juce_gui_basics.h>
 
+#include <memory>
 #include <set>
 #include <utility>
 #include <vector>
@@ -32,12 +33,15 @@ struct KeyAxis {
 };
 
 struct EditorHost {
-    explicit EditorHost(Processor& p) : proc(p), model(p) {}
+    // shared: the window's model (the panel's browser loads through it too); without one the editor has its own
+    EditorHost(Processor& p, EditorModel* shared) : proc(p), own(shared ? nullptr : std::make_unique<EditorModel>(p)), model(shared ? *shared : *own) {}
     virtual ~EditorHost() = default;
     Processor& proc;
-    EditorModel model;
+    std::unique_ptr<EditorModel> own;
+    EditorModel& model;
     KeyAxis axis;
     std::set<ZoneKey> picked;                          // the zones selected; model.sel is the one shown below
+    bool bank_picked = false;                          // ...by a click on their bank: ranges and roots stay each sample's own
 
     virtual void select(std::set<ZoneKey> keys, const ZoneKey& primary) = 0;
     virtual void set_ranges(const std::vector<std::pair<EditorModel::Zone, edtools::Range>>& to, const juce::String& what) = 0;

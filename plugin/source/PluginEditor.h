@@ -167,6 +167,8 @@ private:
     bool settings_rescaling = false;
     Processor& proc;
     PanelView panel;
+    EditorModel& model();                               // the link to the firmware: the editor's and the browser's loads
+    std::shared_ptr<EditorModel> model_;                // (made when first needed; before the editor, which holds it)
     std::unique_ptr<EditorView> editor;                 // (made when first shown)
     std::unique_ptr<EditorHolder> editor_holder;
     std::unique_ptr<EditorWindow> editor_win;

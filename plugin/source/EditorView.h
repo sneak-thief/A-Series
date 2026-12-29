@@ -15,7 +15,7 @@ class EditorModel;
 
 class EditorView : public juce::Component, public juce::DragAndDropContainer {
 public:
-    explicit EditorView(Processor& p);
+    explicit EditorView(Processor& p, EditorModel* shared = nullptr);   // (shared must outlive the view)
     ~EditorView() override;
     void paint(juce::Graphics&) override;
     void resized() override;
@@ -27,6 +27,7 @@ public:
     EditorModel& model();
     void show(const juce::String& upper, const juce::String& page);   // "Keymap", "Zones", "Waveform"; a page's name ("" keeps what is shown)
     void select_zones(int first, int count);
+    void select_named(const juce::String& name);       // as a sample or bank clicked in the browser
     bool load_page(const juce::File& f);               // a page of settings from a file, onto the selected zones
     void live_fx(int chain);                           // a new program for the audio input (EditorModel::live_chains)
     void play(int key, bool on, int velocity);

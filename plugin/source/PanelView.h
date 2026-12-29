@@ -21,6 +21,7 @@ public:
 
     static constexpr float kVbX = 108.42f, kVbY = 161.36f, kVbW = 554.93f, kVbH = 114.27f;   // the artwork's viewBox: the plate itself, no outline or margin
     std::function<void()> on_settings;                 // the SETTINGS key
+    std::function<void(const juce::File&)> on_load_audio;   // SELECT on a WAV / AIFF file: into the sampler's memory
     std::function<void()> on_editor;                   // the EDITOR rocker: the editor under the panel on / off
 
     void paint(juce::Graphics&) override;

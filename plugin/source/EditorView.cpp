@@ -427,7 +427,7 @@ struct EditorView::Impl : EditorHost, private juce::Timer, private juce::MouseLi
     std::unique_ptr<juce::FileChooser> chooser;        // a page or a sample to or from a file
     struct { juce::String group; std::vector<std::pair<int, int>> v; } clip;   // a page copied: (index in sample_params, value)
 
-    Impl(EditorView& v, Processor& p) : EditorHost(p), view(v)
+    Impl(EditorView& v, Processor& p, EditorModel* shared) : EditorHost(p, shared), view(v)
     {
         dress();
         view.setLookAndFeel(&lnf);
@@ -568,7 +568,9 @@ struct EditorView::Impl : EditorHost, private juce::Timer, private juce::MouseLi
     {
         std::set<ZoneKey> k;
         for (const auto& z : model.zones(model.prog)) if (z.sample == name || z.bank == name) k.insert(key_of(z));
-        if (!k.empty()) select(k, *k.begin());
+        if (k.empty()) return;
+        select(k, *k.begin());
+        for (const auto& z : model.zones(model.prog)) if (z.bank == name && k.size() > 1) bank_picked = true;
     }
     void fit_zones()
     {
@@ -812,6 +814,8 @@ struct EditorView::Impl : EditorHost, private juce::Timer, private juce::MouseLi
     }
 
     // ---- parameters as the controls see them ----
+    // the root key and the key and velocity range: a bank has none of its own, each of its samples has
+    static bool is_range(const SampleParam& s) { return s.p2 == 6 || s.p2 == 10 || s.p2 == 11 || s.p2 == 37 || s.p2 == 38; }
     P sample_p(const SampleParam& s, const Zone& z, bool all)   // all: a change goes to every selected zone
     {
         auto p = std::make_shared<Param>();
@@ -825,8 +829,8 @@ struct EditorView::Impl : EditorHost, private juce::Timer, private juce::MouseLi
         p->neutral = s.p2 == 50 ? 64 : s.min < 0 && s.max > 0 ? 0 : s.min;
         p->resettable = s.p2 == 50 || (s.min < 0 && s.max > 0);
         p->get = [this, z, s]() -> std::optional<int> { bool known = false; const int v = zone_value(z, s, &known); return known ? std::optional<int>(v) : std::nullopt; };
-        if (all) p->mixed = [this, z, s] { if (picked.size() < 2) return false; const int v = zone_value(z, s); for (const auto& q : picked_zones()) if (zone_value(q, s) != v) return true; return false; };
-        p->set = [this, z, s, all](int v) { edit_sample(all && picked.size() > 1 ? picked_zones() : std::vector<Zone>{z}, s, v); };
+        if (all) p->mixed = [this, z, s] { if (picked.size() < 2 || (bank_picked && is_range(s))) return false; const int v = zone_value(z, s); for (const auto& q : picked_zones()) if (zone_value(q, s) != v) return true; return false; };
+        p->set = [this, z, s, all](int v) { edit_sample(all && picked.size() > 1 && !(bank_picked && is_range(s)) ? picked_zones() : std::vector<Zone>{z}, s, v); };
         return p;
     }
     P easy_p(const EasyParam& e, const Zone& z, bool all)
@@ -1145,6 +1149,7 @@ struct EditorView::Impl : EditorHost, private juce::Timer, private juce::MouseLi
         {
             std::lock_guard<std::recursive_mutex> l(model.m);
             picked = std::move(k);
+            bank_picked = false;
             model.sel = {prim.first, prim.second};
             refresh_values();
             build_page();
@@ -1180,7 +1185,8 @@ struct EditorView::Impl : EditorHost, private juce::Timer, private juce::MouseLi
     }
     void nudge(int dk, int dv)
     {
-        const auto zs = picked_zones();
+        auto zs = picked_zones();
+        if (bank_picked) if (const auto z = primary()) zs = {*z};
         std::vector<Range> r;
         for (const auto& z : zs) r.push_back({z.raw.kl, z.raw.kh, z.raw.vl, z.raw.vh, z.orig});
         dk = edtools::clamp_shift(r, dk);
@@ -1689,10 +1695,10 @@ struct EditorView::Impl : EditorHost, private juce::Timer, private juce::MouseLi
     }
 };
 
-EditorView::EditorView(Processor& p)
+EditorView::EditorView(Processor& p, EditorModel* shared)
 {
     setWantsKeyboardFocus(true);
-    m_ = std::make_unique<Impl>(*this, p);
+    m_ = std::make_unique<Impl>(*this, p, shared);
 }
 EditorView::~EditorView() { m_.reset(); }
 void EditorView::paint(juce::Graphics& g) { m_->paint(g); }
@@ -1711,6 +1717,7 @@ void EditorView::show(const juce::String& upper, const juce::String& page)
 }
 void EditorView::live_fx(int chain) { m_->live_fx(chain); }
 bool EditorView::load_page(const juce::File& f) { return m_->load_page(f); }
+void EditorView::select_named(const juce::String& name) { m_->show_in_program(name.toStdString()); }
 void EditorView::select_zones(int first, int count)
 {
     const auto zs = m_->model.zones(m_->model.prog);

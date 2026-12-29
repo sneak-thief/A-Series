@@ -20,6 +20,7 @@ namespace aseries {
 
 std::filesystem::path u8path(const std::string& utf8);
 std::string lower_ext(const std::string& name);        // "img", "iso" ... (lower case, no dot)
+bool audio_name(const std::string& name);              // a WAV or AIFF file, by its name: it loads into the sampler's memory
 bool read_file(const std::filesystem::path& p, std::vector<uint8_t>& out);
 bool write_file(const std::filesystem::path& p, const std::vector<uint8_t>& data);
 

@@ -5,6 +5,7 @@
 #include <cmath>
 
 #include "EditorTheme.h"
+#include "EditorModel.h"
 #include "PluginProcessor.h"
 
 #ifndef ASERIES_VERSION
@@ -764,6 +765,7 @@ Editor::Editor(Processor& p) : AudioProcessorEditor(p), proc(p), panel(p)
     getConstrainer()->setFixedAspectRatio(aspect);
     setResizeLimits(900, int(900 / aspect), 3200, int(3200 / aspect));
     setSize(w, int(std::lround(w / aspect)));
+    panel.on_load_audio = [this](const juce::File& f) { model().load_file(f); };
     // the EDITOR rocker: the editor's own window on / off
     panel.on_editor = [this] { proc.editor_on = !proc.editor_on.load(); editor_show(proc.editor_on.load()); };
     if (proc.editor_on.load()) editor_show(true);
@@ -799,7 +801,15 @@ Editor::~Editor()
     editor_win.reset();                                 // (the window first: it shows the holder, which shows the editor)
     editor_holder.reset();
     editor.reset();
+    if (model_ && model_->loading()) proc.held_model = std::move(model_);   // the file still gets into the sampler
     setLookAndFeel(nullptr);
+}
+
+EditorModel& Editor::model()
+{
+    if (proc.held_model && !proc.held_model->loading()) proc.held_model.reset();
+    if (!model_) model_ = proc.held_model ? std::move(proc.held_model) : std::make_shared<EditorModel>(proc);
+    return *model_;
 }
 
 void Editor::paint(juce::Graphics& g) { g.fillAll(juce::Colour(0xFFB3A9AC)); }
@@ -839,7 +849,7 @@ void Editor::editor_show(bool on)
 {
     if (!on) { editor_keep_geometry(); if (editor_win) editor_win->setVisible(false); return; }
     if (!editor) {
-        editor = std::make_unique<EditorView>(proc);
+        editor = std::make_unique<EditorView>(proc, &model());
         editor->set_size_pct(std::clamp(proc.ed_size.load(), 50, 300));
         editor->on_size = [this](int pct) { proc.ed_size = pct; editor_rescale(); proc.remember_layout(); };
         editor_holder = std::make_unique<EditorHolder>(*editor);

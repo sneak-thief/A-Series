@@ -33,6 +33,12 @@ std::string lower_ext(const std::string& name)
     return x;
 }
 
+bool audio_name(const std::string& name)
+{
+    const std::string e = lower_ext(name);
+    return e == "wav" || e == "wave" || e == "aif" || e == "aiff" || e == "aifc";
+}
+
 static std::FILE* open_path(const fs::path& p, const char* mode)
 {
 #if defined(_WIN32)
@@ -259,6 +265,7 @@ FileKind file_kind(const std::string& name, uint64_t size)
 {
     const std::string e = lower_ext(name);
     if (e == "zip") return FileKind::Zip;
+    if (audio_name(name)) return FileKind::File;         // (whatever its size: 1,440 KB of sound is not a floppy)
     if (size == 1474560 || size == 737280 || size == 1228800 || size == 1261568) return FileKind::Floppy;
     if ((e == "iso" || e == "cdr" || e == "toast") && size % 2048 == 0) return FileKind::CdRom;
     if ((e == "img" || e == "ima" || e == "hds" || e == "hdf" || e == "hda" || e == "dsk" || e == "raw" || e == "vhd") && size >= 4u * 1024 * 1024)
