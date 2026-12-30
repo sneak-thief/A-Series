@@ -1179,6 +1179,65 @@ void EditorModel::set_param(const Zone& z, const SampleParam& p, int v)
              [this, target, ttype, p, v] { param_send(target, ttype, p, v); });
 }
 
+bool EditorModel::bank_can_hold(int p2)
+{
+    switch (p2) {
+    case 6: case 10: case 11:                          // root key, key range
+    case 7: case 8: case 20:                           // sampling rate, fine tune, loop tempo
+    case 12: case 13: case 15: case 16: case 18: case 19:   // loop mode, wave start / end / loop, velocity to start
+    case 42: case 87: case 88:                         // portamento
+        return false;
+    default: return true;
+    }
+}
+
+void EditorModel::bank_write(const std::string& bank, const SampleParam& p, int v)
+{
+    edit_job("bank/" + bank + "/" + std::to_string(p.p2) + "." + std::to_string(p.sub) + "." + std::to_string(p.sub2),
+             [this, bank, p, v] {
+                 const auto it = banks.find(bank);
+                 if (it == banks.end()) return;
+                 write_param(p, it->second.block, v);
+                 it->second.enable[p.p2 >> 5] |= 1u << (p.p2 & 31);
+             },
+             [this, bank, p, v] {
+                 param_send(bank, 17, p, v);
+                 midi(cat({obj_select(bank, 17), obj_edit({1, 4, p.p2}, 1, 1)}));   // the bank's "value enable" switch
+             });
+}
+
+void EditorModel::set_bank_param(const std::string& bank, const std::string& sample, const SampleParam& p, int v)
+{
+    std::vector<std::pair<SampleParam, int>> others;   // switched on along with p: as the sample has them
+    {
+        std::lock_guard<std::recursive_mutex> l(m);
+        const auto b = banks.find(bank);
+        if (b == banks.end()) return;
+        const auto s = samples.find(sample);
+        if (!bank_enabled(&b->second, p.p2) && s != samples.end())
+            for (const auto& q : ed::sample_params())
+                if (q.p2 == p.p2 && (q.sub != p.sub || q.sub2 != p.sub2)) others.push_back({q, read_param(q, s->second.block)});
+    }
+    for (const auto& [q, x] : others) bank_write(bank, q, x);
+    bank_write(bank, p, v);
+}
+
+void EditorModel::release_bank_param(const std::string& bank, int p2)
+{
+    const auto off = [this, bank, p2] {
+        const auto it = banks.find(bank);
+        if (it != banks.end()) it->second.enable[p2 >> 5] &= ~(1u << (p2 & 31));
+    };
+    { std::lock_guard<std::recursive_mutex> l(m); off(); }
+    // (a job of its own, not an edit: later values of the setting must not take a place in the queue ahead of it)
+    job([this, bank, p2, off] {
+        midi(cat({obj_select(bank, 17), obj_edit({1, 4, p2}, 0, 1)}));
+        sleep_ms(30);
+        { std::lock_guard<std::recursive_mutex> l(m); off(); }
+        changed();
+    });
+}
+
 void EditorModel::set_easy(const std::string& prog_no, int idx, const EasyParam& e, int v)
 {
     std::string name;

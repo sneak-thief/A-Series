@@ -221,6 +221,10 @@ void Control::menu()
     static std::optional<int> clip;
     m.addItem(3, "Copy the value");
     m.addItem(4, "Paste the value", clip.has_value());
+    if (p_->release && p_->of_bank()) {
+        m.addSeparator();
+        m.addItem(5, "Each sample's own value (take it off the bank)");
+    }
     juce::Component::SafePointer<Control> self(this);
     m.showMenuAsync(juce::PopupMenu::Options().withTargetComponent(this), [self](int r) {
         if (!self) return;
@@ -229,13 +233,14 @@ void Control::menu()
         else if (r == 2) p->put(p->neutral);
         else if (r == 3) clip = p->get();
         else if (r == 4 && clip) p->put(*clip);
+        else if (r == 5 && p->release) p->release();
     });
 }
 
 void Control::draw_label(juce::Graphics& g, juce::Rectangle<int> r, juce::Justification j)
 {
     g.setFont(th::ui(12));
-    g.setColour(p_->bank ? th::BANK_TEXT : th::LABEL);
+    g.setColour(p_->of_bank() ? th::BANK_TEXT : th::LABEL);
     g.drawFittedText(p_->label, r, j, 1, 0.8f);
 }
 
@@ -268,7 +273,7 @@ bool Control::nudge(const juce::KeyPress& k)
 void Knob::paint(juce::Graphics& g)
 {
     const auto v = p_->get ? p_->get() : std::nullopt;
-    const juce::Colour c = p_->bank ? th::BANK : c_;
+    const juce::Colour c = p_->of_bank() ? th::BANK : c_;
     if (th::style().knobs) {
         const float kx = float(getWidth()) * 0.5f, ky = 40, rad = 19, a0 = -2.36f, a1 = 2.36f;
         const auto ang = [&](int x) { return a0 + (a1 - a0) * float(x - p_->min) / float(std::max(1, p_->max - p_->min)); };
@@ -358,8 +363,10 @@ Choice::Choice(P p, bool label) : Control(std::move(p)), label_(label)
     box_.onChange = [this] { const int id = box_.getSelectedId(); if (id > 0) p_->put(id - 1 + p_->min); };
     box_.setTitle(p_->label);
     addAndMakeVisible(box_);
+    box_.addMouseListener(this, true);                 // (the box ignores a right click: the control's menu)
     refresh();
 }
+void Choice::mouseDown(const juce::MouseEvent& e) { if (e.mods.isPopupMenu()) menu(); }
 void Choice::refresh()
 {
     const auto v = p_->get ? p_->get() : std::nullopt;
@@ -377,7 +384,7 @@ void Switch::paint(juce::Graphics& g)
     draw_label(g, {0, 0, getWidth(), 16}, juce::Justification::centredLeft);
     if (th::style().pills) {
         const juce::Rectangle<float> t(0, 22, 34, 18);
-        g.setColour(on ? (p_->bank ? th::BANK : c_) : th::RAISED);
+        g.setColour(on ? (p_->of_bank() ? th::BANK : c_) : th::RAISED);
         g.fillRoundedRectangle(t, 9);
         g.setColour(isMouseOver() || hasKeyboardFocus(false) ? th::DIM : th::LINE);
         g.drawRoundedRectangle(t.reduced(0.5f), 9, 1);
@@ -404,6 +411,7 @@ void Switch::paint(juce::Graphics& g)
     g.setFont(th::ui(13));
     g.drawText(on ? "On" : "Off", 28, 23, 60, 18, juce::Justification::centredLeft);
 }
+void Switch::mouseDown(const juce::MouseEvent& e) { if (e.mods.isPopupMenu()) menu(); }
 void Switch::mouseUp(const juce::MouseEvent& e) { if (e.mouseWasClicked() && !e.mods.isPopupMenu()) p_->put(p_->value() ? 0 : 1); }
 bool Switch::keyPressed(const juce::KeyPress& k)
 {
@@ -423,7 +431,7 @@ void Number::paint(juce::Graphics& g)
         g.setColour(hasKeyboardFocus(false) ? th::SAMPLE : th::EDGE);
         g.drawRoundedRectangle(r, round, label_ && !round ? 2.0f : 1.0f);
     }
-    g.setColour(!label_ && p_->bank ? th::BANK_TEXT : th::TEXT);
+    g.setColour(!label_ && p_->of_bank() ? th::BANK_TEXT : th::TEXT);
     g.setFont(th::ui(13));
     g.drawFittedText(p_->value_text(), box().reduced(6, 0), juce::Justification::centredLeft, 1, 0.75f);
 }

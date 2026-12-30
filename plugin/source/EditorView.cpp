@@ -570,7 +570,7 @@ struct EditorView::Impl : EditorHost, private juce::Timer, private juce::MouseLi
         for (const auto& z : model.zones(model.prog)) if (z.sample == name || z.bank == name) k.insert(key_of(z));
         if (k.empty()) return;
         select(k, *k.begin());
-        for (const auto& z : model.zones(model.prog)) if (z.bank == name && k.size() > 1) bank_picked = true;
+        for (const auto& z : model.zones(model.prog)) if (z.bank == name) bank_picked = true;
     }
     void fit_zones()
     {
@@ -672,8 +672,34 @@ struct EditorView::Impl : EditorHost, private juce::Timer, private juce::MouseLi
         const auto b = z.bank.empty() ? model.banks.end() : model.banks.find(z.bank);
         return b != model.banks.end() && model.bank_enabled(&b->second, p.p2);
     }
+    // a setting of the bank that is selected: the bank holds it, the samples keep theirs
+    void edit_bank(const Zone& z, const SampleParam& p, int v)
+    {
+        if (p.p2 == 37 || p.p2 == 38)                  // the velocity range stays the right way round
+            for (const auto& q : ed::sample_params()) if (q.p2 == (p.p2 == 37 ? 38 : 37)) v = p.p2 == 37 ? std::max(v, zone_value(z, q)) : std::min(v, zone_value(z, q));
+        const std::string bank = z.bank, sample = z.sample;
+        const std::optional<int> was = from_bank(z, p) ? std::optional<int>(zone_value(z, p)) : std::nullopt;
+        record("bank/" + bank + "/" + std::to_string(p.p2) + "." + std::to_string(p.sub) + "." + std::to_string(p.sub2), p.label,
+               [this, bank, sample, p, was] { if (was) model.set_bank_param(bank, sample, p, *was); else model.release_bank_param(bank, p.p2); },
+               [this, bank, sample, p, v] { model.set_bank_param(bank, sample, p, v); });
+        model.set_bank_param(bank, sample, p, v);
+        refresh_values();
+    }
+    // the bank gives a setting up: each of its samples plays with its own value again
+    void release_bank(const Zone& z, const SampleParam& p)
+    {
+        std::vector<std::pair<SampleParam, int>> held;  // for undo: what the bank had (all the settings that switch together)
+        for (const auto& q : ed::sample_params()) if (q.p2 == p.p2) held.push_back({q, zone_value(z, q)});
+        const std::string bank = z.bank, sample = z.sample;
+        record("own/" + bank + "/" + std::to_string(p.p2), juce::String(p.label) + ": each sample's own",
+               [this, bank, sample, held] { for (const auto& [q, x] : held) model.set_bank_param(bank, sample, q, x); },
+               [this, bank, n = p.p2] { model.release_bank_param(bank, n); });
+        model.release_bank_param(bank, p.p2);
+        refresh_values();
+    }
     void edit_sample(const std::vector<Zone>& zs, const SampleParam& p, int v)
     {
+        if (bank_picked && !zs.empty() && !zs.front().bank.empty() && EditorModel::bank_can_hold(p.p2)) { edit_bank(zs.front(), p, v); return; }
         // the keys, velocities and root: as on the map (low stays below high, the program's limits follow)
         if (p.p2 == 6 || p.p2 == 10 || p.p2 == 11 || p.p2 == 37 || p.p2 == 38) {
             std::vector<std::pair<Zone, Range>> to;
@@ -814,8 +840,6 @@ struct EditorView::Impl : EditorHost, private juce::Timer, private juce::MouseLi
     }
 
     // ---- parameters as the controls see them ----
-    // the root key and the key and velocity range: a bank has none of its own, each of its samples has
-    static bool is_range(const SampleParam& s) { return s.p2 == 6 || s.p2 == 10 || s.p2 == 11 || s.p2 == 37 || s.p2 == 38; }
     P sample_p(const SampleParam& s, const Zone& z, bool all)   // all: a change goes to every selected zone
     {
         auto p = std::make_shared<Param>();
@@ -825,12 +849,18 @@ struct EditorView::Impl : EditorHost, private juce::Timer, private juce::MouseLi
         p->note = s.note != 0;
         p->show = ed::sample_show(s);
         if (s.p2 == 21) p->order = {0, 1, 2, 7, 3, 4, 5, 6, 8, 9, 10, 11, 12, 13, 14, 15, 16};   // filter type: as the sampler's knob goes
-        p->bank = from_bank(z, s);
+        p->bank = [this, z, s] { return from_bank(z, s); };
+        if (!z.bank.empty()) p->release = [this, z, s] { release_bank(z, s); };
+        p->tip = [this, z, s]() -> juce::String {
+            if (!bank_picked || z.bank.empty()) return {};
+            return EditorModel::bank_can_hold(s.p2) ? "changing it sets it for the whole bank; the samples keep their own values"
+                                                    : "a bank has no value for this: it changes the sample shown, " + juce::String(z.sample);
+        };
         p->neutral = s.p2 == 50 ? 64 : s.min < 0 && s.max > 0 ? 0 : s.min;
         p->resettable = s.p2 == 50 || (s.min < 0 && s.max > 0);
         p->get = [this, z, s]() -> std::optional<int> { bool known = false; const int v = zone_value(z, s, &known); return known ? std::optional<int>(v) : std::nullopt; };
-        if (all) p->mixed = [this, z, s] { if (picked.size() < 2 || (bank_picked && is_range(s))) return false; const int v = zone_value(z, s); for (const auto& q : picked_zones()) if (zone_value(q, s) != v) return true; return false; };
-        p->set = [this, z, s, all](int v) { edit_sample(all && picked.size() > 1 && !(bank_picked && is_range(s)) ? picked_zones() : std::vector<Zone>{z}, s, v); };
+        if (all) p->mixed = [this, z, s] { if (picked.size() < 2 || (bank_picked && !EditorModel::bank_can_hold(s.p2))) return false; const int v = zone_value(z, s); for (const auto& q : picked_zones()) if (zone_value(q, s) != v) return true; return false; };
+        p->set = [this, z, s, all](int v) { edit_sample(all && picked.size() > 1 && !bank_picked ? picked_zones() : std::vector<Zone>{z}, s, v); };
         return p;
     }
     P easy_p(const EasyParam& e, const Zone& z, bool all)
@@ -1429,8 +1459,11 @@ struct EditorView::Impl : EditorHost, private juce::Timer, private juce::MouseLi
     {
         for (auto* c = e.eventComponent; c && c != &body; c = c->getParentComponent())
             if (auto* k = dynamic_cast<Control*>(c); k && k->param()) {
-                hint(k->param()->bank ? k->param()->label + ": the bank's value, it changes for every sample in the bank"
-                                      : k->param()->label + (k->knob() ? ": drag up or down, shift for fine steps, double-click to type" : juce::String()));
+                const Param& p = *k->param();
+                const juce::String tip = p.tip ? p.tip() : juce::String();
+                hint(p.of_bank() ? p.label + ": the bank's value, for every sample in the bank; right-click to give each its own back"
+                     : tip.isNotEmpty() ? p.label + ": " + tip
+                                        : p.label + (k->knob() ? ": drag up or down, shift for fine steps, double-click to type" : juce::String()));
                 return;
             }
         if (dynamic_cast<EnvGraph*>(e.eventComponent)) hint("Drag the points: across for the rate, up for the level");

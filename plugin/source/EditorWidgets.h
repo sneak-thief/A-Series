@@ -20,7 +20,10 @@ struct Param {
     int neutral = 0;                                   // where a knob's arc starts, and what Reset gives when resettable
     bool resettable = false;
     bool note = false;                                 // a key: C3 ...
-    bool bank = false;                                 // (the value is the sample bank's)
+    std::function<bool()> bank;                        // the value is the sample bank's
+    std::function<void()> release;                     // ...give each sample its own back
+    std::function<juce::String()> tip;                 // what else to say about it ("": nothing)
+    bool of_bank() const { return bank && bank(); }
     ed::Show show;
     std::vector<int> order;                            // a menu's order where it is not the values' (empty: min..max)
     std::function<std::optional<int>()> get;
@@ -92,6 +95,7 @@ public:
     void refresh() override;
     void resized() override;
     void paint(juce::Graphics&) override;
+    void mouseDown(const juce::MouseEvent&) override;
 
 private:
     juce::ComboBox box_;
@@ -104,6 +108,7 @@ public:
     int want_w() const override { return 166; }
     int want_h() const override { return 48; }
     void paint(juce::Graphics&) override;
+    void mouseDown(const juce::MouseEvent&) override;
     void mouseUp(const juce::MouseEvent&) override;
     bool keyPressed(const juce::KeyPress&) override;
 

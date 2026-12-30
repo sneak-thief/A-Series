@@ -108,6 +108,14 @@ public:
     void select_program(const std::string& n);
     void set_param(const Zone& z, const SampleParam& p, int v);
     void set_easy(const std::string& prog_no, int idx, const EasyParam& e, int v);
+    // A sample bank's own settings.  The bank can hold a value for most settings and then plays all its samples with it, their own
+    // values unchanged; the root key, key range, fine tune, wave positions and a few more are each sample's only (the sampler's bank
+    // pages show those in brackets).
+    static bool bank_can_hold(int p2);
+    // The bank holds this setting from now on.  `sample`: one of its samples.  A setting that switches on together with others (an
+    // envelope's rates, the controllers) starts with that sample's values for the others.
+    void set_bank_param(const std::string& bank, const std::string& sample, const SampleParam& p, int v);
+    void release_bank_param(const std::string& bank, int p2);   // back to each sample's own
     // The set_* calls show at once (the state above changes before they return) and are sent in the background; while one waits to be
     // sent, a newer value of the same parameter takes its place, so a knob can be dragged live at whatever pace the sampler takes.
     void set_zone_range(const std::string& prog_no, const Zone& z, int kl, int kh, int vl, int vh, int orig);   // a zone moved from z.raw
@@ -189,6 +197,7 @@ private:
     void edit_job(const std::string& key, std::function<void()> local, std::function<void()> send);
     bool param_local(const Zone& z, const SampleParam& p, int v, std::string& target, int& ttype);   // false: the sample is not known
     void param_send(const std::string& target, int ttype, const SampleParam& p, int v);
+    void bank_write(const std::string& bank, const SampleParam& p, int v);
     void name_program(const std::string& no, const std::string& name);   // (its first 8 characters) by its own dump sent back
     std::string empty_program();                       // the first program with nothing in it; throws when there is none
     void worker();
