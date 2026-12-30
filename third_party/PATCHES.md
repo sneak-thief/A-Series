@@ -64,3 +64,6 @@ RS7007's RS7000 (SWP30B) calibrations, not upstream's.  On top of it:
 * `swp30.cpp`, "A4000 patch", also only with the A4000 wave port: internal port 0x6xx / 0x7xx reads the voice's play position and
   whether it is playing (it read "always playing, position 0"). The firmware waits for voice 63 to stop before a time stretch, and
   reads the position for S-CATCH / E-CATCH (issue #21).
+* `swp30.h` / `swp30.cpp`, "A4000 patch" (docs/FINDINGS.md 39): with the A4000 wave port, a voice's level (0x09 bits 7-0) turned up
+  moves one unit a sample (in what was struct padding, so saved states are unchanged); the LFO step is bits 13-8 again, as upstream
+  (not RS7007's range-bit reading).

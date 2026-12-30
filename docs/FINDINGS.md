@@ -941,3 +941,18 @@ sets the size from the new width, and its height is no longer held to the panel'
 * **The editor's keyboard played the panel's program.**  It now sends a program change (channel 1) when a program is opened in the
   editor or first played from it.
 * The MIDI page's labels all read "A00": tools/gen_editor_data.js replaced String() with a marker that gave nothing.
+
+## 39. The "Rainkiss" factory demo: clicks on the vocal, a fast record scratch (2026-12-30)
+
+Compared sample by sample with a recording of an A5000 playing the same floppy (both traced with `aseries_boot`, WTRACE).
+
+* **Clicks at note starts [V].**  Some notes of the vocal are keyed on with 0x09 = 0x..ff (silent) and get their level 1-6 ms later
+  (the sequence sends CC 7 just after the note on).  The core took the new level at once, a step in the middle of the waveform.  The
+  A5000 fades up over a few ms.  Modelled as one level unit (0.375 dB) a sample when the level is turned up; turned down, the 0x20 a
+  sample of section 24 stays.  The rate is a fit, not a measurement of the chip: over the 13 usable onsets the mean error against
+  the A5000 fell from 0.068 to 0.031, and other smooth curves of a similar length score about the same.
+* **The scratch [V].**  A short loop with a pitch LFO, 0x0A = 0x7dff: the step is 0x3d = 61.  The firmware makes it from the LFO speed
+  0-127 halved (0xdad60), so bits 13-8 are one 6-bit number, as upstream S-MU2000 reads them.  The copy this core came from reads
+  bit 13 as a range bit (an RS7000 calibration): 232 here.  Rendered with steps 30-232, the 35 scratch hits match the A5000 best at
+  61 (spectrogram correlation 0.82; 0.77-0.78 at 58 and 64, 0.55 at 232).  Every LFO speed of 64 and above was affected, and at
+  64-65 the LFO stood still.

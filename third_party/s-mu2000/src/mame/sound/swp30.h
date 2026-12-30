@@ -332,6 +332,7 @@ private:
 		u16 m_release_glo = 0;
 		s32 m_envelope_level = 0;
 		u8  m_envelope_mode = 0;
+		u8  m_glo_cur = 0;                   // A4000 patch: the level (0x09 bits 7-0) now in effect; in what was padding
 		u16 m_declick_prev = 0x3fff;         // A4000 patch: the attenuation given out last sample
 		static inline bool s_declick = false; // A4000 patch: attenuation may rise by at most 1/512 of its range a sample
 

@@ -1601,6 +1601,7 @@ void swp30_device::envelope_block::clear()
 	m_release_glo = 0;
 	m_envelope_level = 0x3fff;
 	m_envelope_mode = RELEASE;
+	m_glo_cur = 0;
 	m_declick_prev = 0x3fff;
 }
 
@@ -1610,6 +1611,7 @@ void swp30_device::envelope_block::keyon()
 	if((m_attack & 0xff) == 0)
 		m_envelope_level = 0x80 << 6;
 	m_envelope_mode = ATTACK;
+	m_glo_cur = m_release_glo & 0xff;   // A4000 patch: a voice starts at the level written for it
 }
 
 u16 swp30_device::envelope_block::status() const
@@ -1710,7 +1712,14 @@ u16 swp30_device::envelope_step(s32 speed, u32 sample_counter)
 
 u16 swp30_device::envelope_block::step(u32 sample_counter)
 {
-	u16 result = m_envelope_level + ((m_release_glo & 0xff) << 6);
+	// A4000 patch: a level turned up gets there one unit (0.375 dB) a sample, not at once.  The firmware starts some notes at
+	// 0xff (silent) and writes the real level a few ms later, so a jump there clicks (docs/FINDINGS.md 39)
+	const u8 glo = m_release_glo & 0xff;
+	if(!s_declick || glo >= m_glo_cur)
+		m_glo_cur = glo;
+	else
+		m_glo_cur--;
+	u16 result = m_envelope_level + (m_glo_cur << 6);
 	switch(m_envelope_mode) {
 	case ATTACK: {
 		s32 level = m_envelope_level - level_step((m_attack >> 8) + ((m_envelope_level >> 9) << 2), sample_counter);
@@ -1720,7 +1729,7 @@ u16 swp30_device::envelope_block::step(u32 sample_counter)
 		}
 		m_envelope_level = level;
 		if((m_attack & 0xff) == 0)
-			result = (m_release_glo & 0xff) << 6;
+			result = m_glo_cur << 6;
 		break;
 	}
 
@@ -1963,12 +1972,9 @@ void swp30_device::lfo_block::type_step_pitch_w(u16 data)
 	m_type = data >> 14;
 	// S-MU2000: the step is 6 bits.  The firmware sets bit 13 for vibrato rates
 	// above ~72; dropping it turned a fast vibrato into a ~1Hz wobble.
-	// RS7000 patch: bit 13 is a range bit, not the top of a 6-bit step.  With it set, the low five bits count in
-	// eights (step = s << 3): the OS's speed table (flash 0x30FDBC) runs 00..1F, then jumps to 24..3F, which is only
-	// monotonic read this way (0x1F = 31, 0x24 = 32, ..., 0x3F = 248).  Measured on a real RS7000: "Analog Bubble"
-	// (SFX1 64/6/23) is written 0x28, i.e. step 64 = 10.8 Hz, and its filter wobbles at 10.5-10.8 Hz on the unit;
-	// read as step 40 it ran at 6.7 Hz.
-	m_step = BIT(data, 13) ? ((data >> 8) & 0x1f) << 3 : (data >> 8) & 0x1f;
+	// A4000 patch: the step is bits 13-8 as they stand, as upstream S-MU2000 reads them (the copy this came from reads bit 13
+	// as a range bit, which ran the record scratch of the "Rainkiss" demo 3.8 times too fast; docs/FINDINGS.md 39)
+	m_step = (data >> 8) & 0x3f;
 	m_pitch_mode = data & 0x80;
 	m_pitch_depth = data & 0x7f;
 }
