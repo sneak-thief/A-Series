@@ -956,3 +956,40 @@ Compared sample by sample with a recording of an A5000 playing the same floppy (
   bit 13 as a range bit (an RS7000 calibration): 232 here.  Rendered with steps 30-232, the 35 scratch hits match the A5000 best at
   61 (spectrogram correlation 0.82; 0.77-0.78 at 58 and 64, 0.55 at 232).  Every LFO speed of 64 and above was affected, and at
   64-65 the LFO stood still.
+
+## 40. Filter envelopes about twice too fast (2026-12-31)
+
+A recording of an A5000 playing factory demo disk 1 against the emulator: the sweep of program FltrRmix, sample LoopFilter2
+(about 1:06), took half as long here.
+
+* **[V]** The filter EG is made of the chip's cutoff glide: the firmware writes one target and rate code per stage, polls the chip
+  for "arrived" and only then writes the next stage, so the glide rate sets the length of the whole envelope.
+* **On the SWP30B both cutoffs glide at (8+m) << (e+1) / 65536 a sample.**  The core used the MU2000's rates: (8+m) << (e+2) for
+  filter 1 and 1.5 times that for filter 2.  Here codes 0x22 and 0x1e over 673 cutoff steps take 3.1 s and 4.4 s, as on the
+  A5000.  At half the rate but with filter 2 still at 1.5 times, filter 2 arrived first and the sweep sat at the bottom for a
+  second, where the A5000 turns round at once.  Spectrogram correlation with the recording over the sweep: 0.67 before, 0.91 after.
+* Checked by eye on a second, slower sweep (LoopFilter5, about 1:31).  Other rate codes are not measured.
+* Only with the A4000 wave port: the RS7007's rates are unchanged.
+
+## 41. The filter against a real A4000: cutoff law and LowPass3 (2026-12-31)
+
+The user recorded a test sequence on an A4000: looped white noise through every filter type, with cutoff, resonance, gain
+and distance stepped, and envelope sweeps at many rates.  Each step's spectrum, relative to the bypass step, was compared
+with the same sequence through the emulator.
+
+* **Cutoff law.**  The 11-bit field is a plain float: 4 bits of exponent (bits 10-7), 7 of mantissa, F = (129 + m) << e
+  over 2^22.  The law borrowed from the RS7000 work ((0x101 + m8) squared, bent) was up to 0.11 octave off between the
+  octave points.  Fine cutoff steps 4-116 now match within 0.3 dB rms.
+* **LowPass3.**  Its mode 3 stage in filter 1 multiplies only the low-pass integrator by F; the band integrator takes the
+  high-pass output as it is (a two-pole low-pass at sqrt(F), damping q / sqrt(F)).  The other stage is ordinary.  LowPass3
+  was 3-5 dB rms off and had twice the resonant peak in dB; it is now 0.0-0.3 dB at cutoffs 16-96.
+* **Envelope speeds.**  Sweeps at FEG rates 12-92 line up with the recording (0.1-0.5 dB rms for LowPass1, HiPass1 and the
+  two-filter types; no time offset), which confirms section 40.
+
+Not matched yet, all with only the A4000 wave port changed (RS7000 code paths are as before):
+
+* Cutoffs above about 104: the unit limits F differently from the emulator, and the limit depends on the resonance.
+* At very high cutoff or resonance the unit adds broadband noise (seen on LowPass2, HiPass, Peak types) that the
+  emulator does not.
+* BandPass at the top of an envelope sweep rolls off above 5 kHz on the unit; the emulator stays flat.
+* Quick controller (CC74) cutoff jumps differ during the few tens of ms of each transition.

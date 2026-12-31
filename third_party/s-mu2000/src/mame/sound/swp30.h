@@ -63,7 +63,7 @@ public:
 	void set_sintab(const u16 *base, size_t count);
 	// A4000 patch: the A4000 firmware's wave-memory port (0x16A2A0 .. 0x16A6BA in OS V1.50): 0x21C = 0x4000 write, 0x8000 read,
 	// both of consecutive words; 0x21E low byte = writes still pending (0 = ready for the next one), bit 15 or 14 = read data ready.
-	void set_a4000_wave_port(bool on) { m_a4000_wave_port = on; envelope_block::s_declick = on; streaming_block::s_a4000_loop = on; }
+	void set_a4000_wave_port(bool on) { m_a4000_wave_port = on; filter_block::s_a4000 = on; envelope_block::s_declick = on; streaming_block::s_a4000_loop = on; }
 	// A4000 patch: the MEG (the effects DSP) not run while a host runs the machine ahead and drops the sound (fast disk loading)
 	void set_a4000_meg_off(bool on) { m_a4000_meg_off = on; }
 	// RS7000 patch: the CPU-side path into the wave memory through IC57 (the "SSI"), one 32-bit word at a time.
@@ -244,6 +244,7 @@ private:
 
 		s32 m_filter_1_p1 = 0;
 		s32 m_filter_2_p1 = 0;
+		static inline bool s_a4000 = false;   // A4000 patch: the SWP30B's cutoff law and LowPass3
 		s32 m_filter_p2 = 0;
 
 		s32 m_filter_1_x1 = 0;
@@ -270,7 +271,7 @@ private:
 		// S-MU2000 (upstream dd74bfd, 21f09d2): cur / cur2 are the gliding cutoffs of filters 1 / 2 (<< 16); the
 		// device keeps them (m_filter_cur, m_filter2_cur).  A cutoff of 0 in filter 2 sits 0x800 below 0.
 		void keyon(u32 &cur, s32 &cur2);
-		s32 step(s16 input, u32 &cur, s32 &cur2);
+		s32 step(s16 input, u32 &cur, s32 &cur2, bool a4000);   // A4000 patch: the SWP30B's glide rates
 		static s32 filter_2_target(u16 a) { const s32 c = a & 0x7ff; return (c ? c : -0x800) << 16; }
 		// RS7000 patch (with the glide): the 11-bit cutoffs the coefficients are made from, i.e. where the glide is
 		// now (filter 2 below 0 counts as 0).  update_cutoffs() uses these instead of the registers' cutoff fields.
@@ -280,6 +281,7 @@ private:
 		void f1_chamberlin_step(s16 input);
 
 		static s32 volume_apply(u8 level, s32 sample);
+		static bool a4000_mode3(u16 a) { return s_a4000 && (a >> 12) == 3; }
 
 		u16 filter_1_a_r() const;
 		u16 level_1_r() const;

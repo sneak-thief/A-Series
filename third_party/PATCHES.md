@@ -67,3 +67,7 @@ RS7007's RS7000 (SWP30B) calibrations, not upstream's.  On top of it:
 * `swp30.h` / `swp30.cpp`, "A4000 patch" (docs/FINDINGS.md 39): with the A4000 wave port, a voice's level (0x09 bits 7-0) turned up
   moves one unit a sample (in what was struct padding, so saved states are unchanged); the LFO step is bits 13-8 again, as upstream
   (not RS7007's range-bit reading).
+* `swp30.h` / `swp30.cpp`, "A4000 patch" (docs/FINDINGS.md 40): with the A4000 wave port, both filter cutoffs glide at
+  (8+m) << (e+1): half upstream's filter 1 rate, and filter 2 at the same rate instead of 1.5 times it.
+* `swp30.h` / `swp30.cpp`, "A4000 patch" (docs/FINDINGS.md 41): with the A4000 wave port, the cutoff coefficient is
+  (129 + 7-bit mantissa) << 4-bit exponent over 2^22, and a mode 3 stage in filter 1 (LowPass3) keeps its band unscaled.

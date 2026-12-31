@@ -1184,7 +1184,10 @@ void swp30_device::filter_block::keyon(u32 &cur, s32 &cur2)
 	update_cutoffs();
 }
 
-s32 swp30_device::filter_block::step(s16 input, u32 &cur, s32 &cur2)
+// A4000 patch: on the A-series' SWP30B both cutoffs glide at (8+m) << (e+1): half filter 1's rate on the MU2000, and filter 2
+// at the same rate as filter 1, not 1.5 times it.  Measured on a real A5000 (factory demo disk 1, program FltrRmix,
+// sample LoopFilter2: codes 0x22 down and 0x1e up take 3.1 s and 4.4 s over 673 cutoff steps, with a sharp turn between).
+s32 swp30_device::filter_block::step(s16 input, u32 &cur, s32 &cur2, bool a4000)
 {
 	// S-MU2000 (upstream dd74bfd): filter 1's cutoff (slot 00's low 11 bits) glides to the written value instead of
 	// jumping, by (8+m) << (e+2) / 65536 per sample, with e.m (fp 4.3) the top 7 bits of slot 01.  Checked against
@@ -1193,7 +1196,7 @@ s32 swp30_device::filter_block::step(s16 input, u32 &cur, s32 &cur2)
 	const u32 target = u32(m_filter_1_a & 0x7ff) << 16;
 	if(cur != target) {
 		const u32 code = (m_level_1 >> 8) & 0x7f;
-		const u32 r = (8 + (code & 7)) << ((code >> 3) + 2);
+		const u32 r = (8 + (code & 7)) << ((code >> 3) + (a4000 ? 1 : 2));
 		if(cur < target)
 			cur = target - cur <= r ? target : cur + r;
 		else
@@ -1207,7 +1210,8 @@ s32 swp30_device::filter_block::step(s16 input, u32 &cur, s32 &cur2)
 	const s32 target2 = filter_2_target(m_filter_2_a);
 	if(cur2 != target2) {
 		const u32 code = (m_level_2 >> 8) & 0x7f;
-		const s32 r = ((8 + (code & 7)) << ((code >> 3) + 2)) * 3 / 2;
+		// (A4000 patch: on the SWP30B the factor is 1, at half the MU2000's filter 1 rate: see above)
+		const s32 r = a4000 ? s32((8 + (code & 7)) << ((code >> 3) + 1)) : s32(((8 + (code & 7)) << ((code >> 3) + 2)) * 3 / 2);
 		if(cur2 < target2)
 			cur2 = target2 - cur2 <= r ? target2 : cur2 + r;
 		else
@@ -1248,11 +1252,25 @@ s32 swp30_device::filter_block::step(s16 input, u32 &cur, s32 &cur2)
 	};
 	auto chamberlin = [](u16 a) { return !BIT(a, 13) || BIT(a, 12); };
 
+	// A4000 patch: a mode 3 stage in filter 1 (only LowPass3 puts one there) is not the same filter as elsewhere: its
+	// band integrator takes the high-pass output as it is, only the low-pass integrator is multiplied by F.  That is a
+	// two-pole low-pass at sqrt(F) with damping q / sqrt(F).  Measured on a real A4000: LowPass3 at every cutoff and
+	// resonance is one ordinary stage times this one, within 0.1 dB (before, the two stages were alike: 3-5 dB rms,
+	// and twice the resonant peak in dB).
+	auto cham_mode3 = [](s32 x, s32 p1, s32 p2, s32 &h, s32 &b, s32 &l) -> s32 {
+		h = x - l - s32((s64(p2) * b) >> 7);
+		b = b + h;
+		l = l + ((s64(p1) * b) >> 16);
+		return l;
+	};
+
 	s32 y0 = 0;
 	s32 y1out = 0;
 	bool parallel = false;
 	if(m_filter_1_a & 0x7fff) {
-		if(chamberlin(m_filter_1_a))
+		if(a4000_mode3(m_filter_1_a))
+			y0 = cham_mode3(input << 6, m_filter_1_p1, p2_1, m_filter_1_h, m_filter_1_b, m_filter_1_l);
+		else if(chamberlin(m_filter_1_a))
 			y0 = cham(input << 6, m_filter_1_p1, p2_1, m_filter_1_a, m_filter_1_h, m_filter_1_b, m_filter_1_l, m_filter_1_n);
 		else {
 			switch(m_filter_1_a >> 12) {
@@ -1338,7 +1356,13 @@ u16 swp30_device::filter_block::filter_b_r() const
 // the top of the range, above ~12 kHz); the one-pole modes are held at 1.0 (no filtering).
 void swp30_device::filter_block::update_cutoffs()
 {
-	auto coef = [](u16 a, s32 p2) -> s32 {
+	// A4000 patch: measured on a real A4000 (white noise through every filter type, 33 cutoffs four steps apart).  The
+	// cutoff field is a plain float, 4 bits of exponent (bits 10-7) and 7 bits of mantissa: F = (129 + m) << e over 2^22.
+	// It lands on every measured frequency below 8 kHz; the curve further down is up to 0.11 octave off it.
+	auto coef_a4000 = [](u16 a) -> s32 {
+		return s32((s64(129 + (a & 0x7f)) << ((a >> 7) & 15)) >> 6);
+	};
+	auto coef = [&coef_a4000](u16 a, s32 p2, bool scaled_band) -> s32 {
 		// RS7000 patch: the mantissa does not step k linearly between octaves.  The owner's resamplings of TESTFILT
 		// (BPF12D at C3, LPF24D and HPF24D at C2, resonance 0 to +63) put every resonant peak at the same place on
 		// all three types: right on the octave points (a = 0x6F8: ratio 1.000) and up to 10 % lower in between
@@ -1350,10 +1374,12 @@ void swp30_device::filter_block::update_cutoffs()
 			const double bend = std::pow(std::pow(2.0, (a & 0xff) / 256.0) * 257.0 / (257.0 + (a & 0xff)), 0.35);
 			k = s64(double(k) * bend + 0.5);
 		}
-		s64 f = (k * k) >> 15;
+		s64 f = s_a4000 ? coef_a4000(a) : (k * k) >> 15;
 		if(!BIT(a, 13) || BIT(a, 12)) {          // Chamberlin stages (modes 3/7/b/f too, see step())
 			const double q = (BIT(a, 12) ? p2 : 0x80) / 128.0;
-			const s64 fmax = s64((std::sqrt(q * q + 4.0) - q) * 0.97 * 65536.0);
+			// (A4000 patch: the stage with the unscaled band, see step(), is stable up to F = 4 - 2q)
+			const double top = scaled_band ? 4.0 - 2.0 * q : std::sqrt(q * q + 4.0) - q;
+			const s64 fmax = s64(top * 0.97 * 65536.0);
 			f = std::min(f, fmax);
 		} else
 			f = std::min<s64>(f, 0x10000);
@@ -1366,8 +1392,8 @@ void swp30_device::filter_block::update_cutoffs()
 		return u16((a & ~0x7ff) | v);
 	};
 	// S-MU2000 glide: the cutoff fields are where the glide is now (m_cut1_now / m_cut2_now), not the written values
-	m_filter_1_p1 = coef(mod(u16((m_filter_1_a & ~0x7ff) | m_cut1_now)), m_filter_p2);
-	m_filter_2_p1 = coef(mod(u16((m_filter_2_a & ~0x7ff) | m_cut2_now)), m_filter_p2);
+	m_filter_1_p1 = coef(mod(u16((m_filter_1_a & ~0x7ff) | m_cut1_now)), m_filter_p2, a4000_mode3(m_filter_1_a));
+	m_filter_2_p1 = coef(mod(u16((m_filter_2_a & ~0x7ff) | m_cut2_now)), m_filter_p2, false);
 }
 
 void swp30_device::filter_block::filter_1_a_w(u16 data)
@@ -1684,7 +1710,7 @@ void swp30_device::filter_impulse(u16 f1a, u16 level1, u16 f2a, u16 level2, u16 
 	f.keyon(cur, cur2);
 	constexpr s16 ONE = 0x4000;
 	for(int i = 0; i < n; i++)
-		out[i] = float(f.step(i == 0 ? ONE : 0, cur, cur2)) / float(s32(ONE) << 6);
+		out[i] = float(f.step(i == 0 ? ONE : 0, cur, cur2, false)) / float(s32(ONE) << 6);
 }
 
 // S-MU2000: 画面がビブラートを描くための口。声の LFO と同じ step・get_pitch を回す
@@ -2042,7 +2068,7 @@ void swp30_device::awm2_step(std::array<s32, 0x40> &samples_per_chan)
 
 		// S-MU2000: 1 声の中身を追う（--dump-dac のとき、決めた声だけ）
 		m_filter[chan].set_lfo_offset(lfo.get_filter(m_peg_rate[chan] & 0x7f));
-		s32 sample2 = m_filter[chan].step(sample1, m_filter_cur[chan], m_filter2_cur[chan]);
+		s32 sample2 = m_filter[chan].step(sample1, m_filter_cur[chan], m_filter2_cur[chan], m_a4000_wave_port);
 		s32 sample3 = m_iir1[chan].step(sample2);
 		s32 sample4 = volume_apply(m_envelope[chan].step(m_meg->m_sample_counter) + lfo.get_amplitude(), sample3);
 
