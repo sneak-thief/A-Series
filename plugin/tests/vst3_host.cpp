@@ -10,6 +10,8 @@
 // the plug-in sent back, then saves the state, loads it into a
 // second instance and prints the sizes.  It also opens the editor once (ASERIES_SHOW seconds, the host's audio thread running in real
 // time meanwhile; ASERIES_SHOW_WAV=FILE keeps what it played, to look for holes in a note held on the panel).
+// ASERIES_PROGRAM=CH:PRG,...: at 2 s of the render, MIDI program change PRG (1-128) on channel CH (1-16), sent the VST3 way, as
+// a change of that channel's program parameter (juce_vst3_programs.cmake).
 // ASERIES_MULTI_OUT=1: Multiple Audio Out (Settings) on in the settings first, every output bus on, and OUT.wav gets all of them
 // (main L/R, AS1..AS6, DIGITAL L/R, ASSIGNABLE OUT L/R: 12 channels).  ASERIES_SYSEX=HEX: SysEx sent at 1 s of the render (before the notes).
 // ASERIES_LATENCY=N: instead of the 8 notes, N note-ons (C4, 120 ms) from 4 s on, 150-450 ms apart, each at a random sample of its block;
@@ -185,6 +187,18 @@ int main(int argc, char** argv) {
             if (ahead > 0.002) std::this_thread::sleep_for(std::chrono::microseconds(int(ahead * 1e6)));
         }
         midi.clear();
+        const int px = int(2.0 * rate);
+        if (const char* e = std::getenv("ASERIES_PROGRAM"); e && px >= pos && px < pos + block) {
+            for (const auto& item : juce::StringArray::fromTokens(juce::String(e), ",", {})) {
+                const int ch = item.upToFirstOccurrenceOf(":", false, false).getIntValue();
+                const int prg = item.fromFirstOccurrenceOf(":", false, false).getIntValue();
+                const juce::String want = "Program Ch " + juce::String(ch);
+                bool found = false;
+                for (auto* param : p->getParameters())
+                    if (param->getName(64) == want) { param->setValue(float(prg - 1) / 127.0f); found = true; break; }
+                std::printf("program change %d on channel %d: %s\n", prg, ch, found ? "sent" : "NO SUCH PARAMETER");
+            }
+        }
         const int sx = int(1.0 * rate);
         if (sysex.getSize() && sx >= pos && sx < pos + block) {        // one or more F0..F7 messages
             const uint8_t* d8 = (const uint8_t*)sysex.getData();

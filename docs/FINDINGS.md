@@ -993,3 +993,31 @@ Not matched yet, all with only the A4000 wave port changed (RS7000 code paths ar
   emulator does not.
 * BandPass at the top of an envelope sweep rolls off above 5 kHz on the unit; the emulator stays flat.
 * Quick controller (CC74) cutoff jumps differ during the few tens of ms of each transition.
+
+## 42. The LFO against a real A4000 (2026-12-31)
+
+The user played a test file (SysEx parameter changes on a looped white-noise sample: 32 speeds, the four waves, amplitude,
+pitch and cutoff depths, both invert switches) into an A4000 and recorded it; the same file was rendered here.
+
+* **Already right [V].**  The period at every speed from 2 to 127 (5.92 s down to 0.094 s, within 0.02 %), the shapes of saw,
+  triangle and square on the volume, and the amplitude, pitch and cutoff depths (pitch: +-17 to +-595 cents, within 1 cent).
+* **Speeds 0 and 1 [V].**  Both are step 0.  The unit cycles in 11.84 s, twice step 1; here the LFO stood still.
+* **Sample & hold [V].**  A new value every 38.95 ms at speed 16 (step 19): 8 a cycle.  Here it was 512 a cycle, a hiss-like
+  flutter.
+* **Pitch direction [V].**  A square wave starts high on the unit; it started low here.
+* **Pitch and cutoff mod phase invert [V].**  Bit 15 of slot 0x0B and bit 7 of its low byte.  Both were ignored.
+* **Bit 15 and the pitch EG [?].**  Bit 15 also made the pitch EG four times faster (an RS7000 calibration).  The A4000's
+  firmware sets it only for the pitch invert, so with the A4000 wave port it no longer does.  Not measured on the unit.
+* **Triangle pitch [V].**  Left as it was (from the middle, going up): in the A5000 recording of "Rainkiss" (section 39) the 46
+  scratch hits of the first 57 s match that way (spectrogram correlation 0.83), not with it turned over (0.45).
+* **Not measured:** the saw's direction on pitch, triangle and saw on the cutoff, and LFO delay.
+
+## 43. MIDI program change in the VST3 build (2026-12-31)
+
+Program changes from the host did nothing; the editor's (which go straight to the sampler's MIDI input) worked.  VST3 has no
+program-change message: the host sends a change of a "program change" parameter, and JUCE 7.0.12's wrapper declares none
+for a plug-in with a single program.  `plugin/juce_vst3_programs.cmake` adds to the wrapper, at configure time, a unit and a
+parameter ("Program Ch 1" to "Program Ch 16") for each MIDI channel and turns a change back into the program change, on its
+channel and at its sample.  Checked with `aseries_vst3_host`: programs 5, 17 and 128 sent on channels 1, 3 and 16 reach the
+sampler as C0 04, C2 10 and CF 7F.  AU and CLAP pass the message itself.  Whether a DAW forwards program change to VST3 at
+all is the DAW's business (Ableton Live long did not).

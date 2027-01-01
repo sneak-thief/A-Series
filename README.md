@@ -72,6 +72,7 @@ The sampler's firmware, which is not included: `0475mst1.pgm` for the A4000, plu
 - **Plug-in** (VST3 and CLAP on Windows and Linux; AU, VST3 and CLAP on macOS): download a zip from
   [Releases](../../releases), copy the plug-in to your plug-ins folder (the README.txt inside says where), and choose the firmware
   folder in Settings the first time.
+  The plug-in takes MIDI program change in all three formats; in VST3 it is up to the DAW to pass it on.
 - **Standalone with the panel in a browser** (Linux, or WSL on Windows): build `build/aseries` and start it with the firmware and
   the A-Series panel page (`build/aseries 0475mst1.pgm --panel-html aseries_ui.html --open`); the panel opens in your browser.
 

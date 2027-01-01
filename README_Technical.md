@@ -692,6 +692,7 @@ Example: `--script "DISK,F5,E2:1,W500,M903C64,F6/1000,S:lcd.png"`.
 | `ASERIES_LOG=1` | Prints the plug-in's boot on stderr |
 | `ASERIES_MULTI_OUT=1` | Turns Multiple Audio Out and every output bus on, and writes all 12 channels |
 | `ASERIES_SYSEX=HEX` | Sends SysEx at 1 s into the render |
+| `ASERIES_PROGRAM=CH:PRG,...` | Sends program change PRG (1-128) on channel CH at 2 s into the render, the VST3 way |
 | `ASERIES_LATENCY=N` | Plays N notes at random samples of their blocks and prints the time from each to its sound, and the spread |
 
 `tools/dis_sh2.py` and `tools/xref.py` are the helpers for reading the firmware.

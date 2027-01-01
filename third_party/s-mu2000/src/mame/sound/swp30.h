@@ -63,7 +63,7 @@ public:
 	void set_sintab(const u16 *base, size_t count);
 	// A4000 patch: the A4000 firmware's wave-memory port (0x16A2A0 .. 0x16A6BA in OS V1.50): 0x21C = 0x4000 write, 0x8000 read,
 	// both of consecutive words; 0x21E low byte = writes still pending (0 = ready for the next one), bit 15 or 14 = read data ready.
-	void set_a4000_wave_port(bool on) { m_a4000_wave_port = on; filter_block::s_a4000 = on; envelope_block::s_declick = on; streaming_block::s_a4000_loop = on; }
+	void set_a4000_wave_port(bool on) { m_a4000_wave_port = on; filter_block::s_a4000 = on; lfo_block::s_a4000 = on; envelope_block::s_declick = on; streaming_block::s_a4000_loop = on; }
 	// A4000 patch: the MEG (the effects DSP) not run while a host runs the machine ahead and drops the sound (fast disk loading)
 	void set_a4000_meg_off(bool on) { m_a4000_meg_off = on; }
 	// RS7000 patch: the CPU-side path into the wave memory through IC57 (the "SSI"), one 32-bit word at a time.
@@ -373,13 +373,15 @@ private:
 		u8 m_amplitude = 0;
 		bool m_pitch_mode = false;
 		s8 m_pitch_depth = 0;
+		u8 m_half = 0;                       // A4000 patch: every other sample at step 0; in what was padding
+		static inline bool s_a4000 = false;  // A4000 patch: the SWP30B's LFO (step 0, sample & hold, directions)
 
 		void clear();
 		static u32 tri_state(u32 counter);
 		void keyon(swp30_device &swp);
 		u16 get_amplitude() const;
-		s16 get_pitch() const;
-		s32 get_filter(u8 depth) const;   // RS7000 patch: cutoff offset (cutoff-field units) for the filter depth in slot 0x0B bits 6-0
+		s16 get_pitch(bool inverted) const;  // A4000 patch: inverted = bit 15 of slot 0x0B
+		s32 get_filter(u8 depth) const;   // RS7000 patch: cutoff offset (cutoff-field units) for slot 0x0B's low byte (A4000: bit 7 inverts)
 		void step(swp30_device &swp);
 		// S-MU2000: 乱数を使わない分だけ進める（step の中身。戻り値は進める前のカウンタ）
 		u32 advance();

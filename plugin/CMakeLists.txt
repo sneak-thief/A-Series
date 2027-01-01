@@ -34,13 +34,20 @@ endif()
 set(ASERIES_JUCE_DIR "" CACHE PATH "A JUCE 7 checkout (empty: download JUCE 7.0.12)")
 if(ASERIES_JUCE_DIR)
   add_subdirectory(${ASERIES_JUCE_DIR} ${CMAKE_BINARY_DIR}/JUCE)
+  set(ASERIES_JUCE_SOURCE ${ASERIES_JUCE_DIR})
 else()
   include(FetchContent)
   FetchContent_Declare(juce GIT_REPOSITORY https://github.com/juce-framework/JUCE.git GIT_TAG 7.0.12 GIT_SHALLOW TRUE)
   FetchContent_MakeAvailable(juce)
+  set(ASERIES_JUCE_SOURCE ${juce_SOURCE_DIR})
 endif()
 
-set(ASERIES_VERSION 0.7.16)                         # (a release tag v0.7.9 sets it: .github/workflows/plugins.yml)
+# MIDI program change in VST3, which JUCE's wrapper drops (see the file)
+include(${CMAKE_CURRENT_SOURCE_DIR}/juce_vst3_programs.cmake)
+get_filename_component(ASERIES_JUCE_SOURCE "${ASERIES_JUCE_SOURCE}" ABSOLUTE BASE_DIR ${CMAKE_SOURCE_DIR})
+aseries_patch_juce_vst3("${ASERIES_JUCE_SOURCE}")
+
+set(ASERIES_VERSION 0.7.17)                         # (a release tag v0.7.9 sets it: .github/workflows/plugins.yml)
 set(ASERIES_HOMEPAGE "https://github.com/sneak-thief/A-Series" CACHE STRING "the page Settings links to (A-Series on GitHub)")
 
 # -DASERIES_EFFECT=ON: the same plug-in listed as an audio EFFECT (a music effect for AU, "Fx" for VST3, audio-effect for CLAP) under the
@@ -105,6 +112,7 @@ target_compile_features(ASeries PRIVATE cxx_std_20)
 target_compile_definitions(ASeries PUBLIC
   JUCE_WEB_BROWSER=0 JUCE_USE_CURL=0 JUCE_VST3_CAN_REPLACE_VST2=0 JUCE_DISPLAY_SPLASH_SCREEN=0
   JUCE_REPORT_APP_USAGE=0 JUCE_USE_FLAC=0 JUCE_USE_OGGVORBIS=0
+  ASERIES_VST3_CHANNEL_PROGRAMS=1
   "ASERIES_VERSION=\"${ASERIES_VERSION}\"" "ASERIES_HOMEPAGE=\"${ASERIES_HOMEPAGE}\"")
 # CLAP (https://cleveraudio.org): JUCE 7 has no CLAP format; free-audio's clap-juce-extensions adds an ASeries_CLAP target that
 # wraps the same processor and editor.  -DASERIES_CLAP_EXT_DIR=<a checkout with its submodules>, or it is downloaded.

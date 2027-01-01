@@ -1725,7 +1725,7 @@ void swp30_device::lfo_pitch_trace(u16 type_step_pitch, s16 *out, int n)
 		return;
 	}
 	for(int i = 0; i < n; i++) {
-		out[i] = l.get_pitch();
+		out[i] = l.get_pitch(false);
 		l.advance();
 	}
 }
@@ -1903,6 +1903,7 @@ void swp30_device::lfo_block::clear()
 	m_amplitude = 0;
 	m_pitch_mode = false;
 	m_pitch_depth = 0;
+	m_half = 0;
 	m_r_type_step_pitch = 0;
 	m_r_amplitude = 0;
 }
@@ -1914,6 +1915,7 @@ void swp30_device::lfo_block::keyon(swp30_device &swp)
 	// 中央から上がり始める。乱数は MEG のディザと同じ数列なので、引く回数は変えない
 	swp.rand();
 	m_counter = 0;
+	m_half = 0;
 	switch(m_type) {
 	case 0: m_state = m_counter >> 6; break;
 	case 1: m_state = tri_state(m_counter); break;
@@ -1934,14 +1936,19 @@ void swp30_device::lfo_block::step(swp30_device &swp)
 {
 	// S-MU2000: 乱数を使わない所を advance に分けた（画面が波の形を描くのに同じものを使う）
 	const u32 pc = advance();
-	if(m_type == 3 && ((pc ^ m_counter) & 0x3fe00))
+	// A4000 patch: a new sample & hold value eight times a cycle (counter bits 15-17), not 512 times: measured on a real
+	// A4000, a step every 38.95 ms where the cycle is 311.6 ms
+	if(m_type == 3 && ((pc ^ m_counter) & (s_a4000 ? 0x38000 : 0x3fe00)))
 		m_state = swp.rand() & 0xfff;
 }
 
 u32 swp30_device::lfo_block::advance()
 {
 	u32 pc = m_counter;
-	m_counter = (m_counter + m_step) & 0x3ffff;
+	// A4000 patch: step 0 does not stop the SWP30B's LFO, it runs at half the speed of step 1.  A real A4000 at LFO speeds 0
+	// and 1 (both step 0) cycles in 11.84 s, at speeds 2 and 3 (step 1) in 5.92 s
+	const u32 step = s_a4000 && !m_step ? (m_half ^= 1) : m_step;
+	m_counter = (m_counter + step) & 0x3ffff;
 	if((m_counter & 0x03fc0) == 0x02000)
 		m_counter += 0x40;
 	switch(m_type) {
@@ -1976,15 +1983,24 @@ u16 swp30_device::lfo_block::get_amplitude() const
 // (unit 689 / 938 Hz), wobble shape correlation 0.99.  Before, the depth was ignored and the voice barely moved.
 s32 swp30_device::lfo_block::get_filter(u8 depth) const
 {
-	return -((s32(m_state) * depth) >> 10);
+	// A4000 patch: bit 7 of the depth byte turns the wave over (the A4000's "cutoff mod phase invert")
+	const s32 state = s_a4000 && BIT(depth, 7) ? m_state ^ 0xfff : m_state;
+	return -((state * (depth & 0x7f)) >> 10);
 }
 
-s16 swp30_device::lfo_block::get_pitch() const
+s16 swp30_device::lfo_block::get_pitch(bool inverted) const
 {
 	// S-MU2000: the 12-bit state is centred on 0x800, not 0x400.  With 0x400
 	// the vibrato sat about half a swing sharp and swung twice as far as the
 	// real MU2000 (measured on hardware: vib rate sweep, doc/upstream.md).
-	s32 v = (m_state - 0x800) * m_pitch_depth;
+	// A4000 patch: the pitch LFO's directions on the SWP30B.  A square wave starts high (a real A4000; the state is 0 then),
+	// a triangle starts at the middle going up, as it is here (an A5000 recording of the "Rainkiss" demo's record scratch:
+	// 46 hits match this way round, 0.83 against 0.45), and bit 15 of slot 0x0B turns either over ("pitch mod phase
+	// invert", a real A4000).  The saw's direction is not measured and is left as it was
+	s32 state = m_state;
+	if(s_a4000 && (m_type == 2) != inverted)
+		state ^= 0xfff;
+	s32 v = (state - 0x800) * m_pitch_depth;
 	if(m_pitch_mode)
 		return v >> 9;
 	else
@@ -2062,12 +2078,12 @@ void swp30_device::awm2_step(std::array<s32, 0x40> &samples_per_chan)
 
 		auto &lfo = m_lfo[chan];
 
-		auto [sample1, trigger_release] = m_streaming[chan].step(m_wave_cache, lfo.get_pitch(), u16(m_peg_cur[chan] & 0x3fff));
+		auto [sample1, trigger_release] = m_streaming[chan].step(m_wave_cache, lfo.get_pitch(BIT(m_peg_rate[chan], 15)), u16(m_peg_cur[chan] & 0x3fff));
 		if(trigger_release)
 			m_envelope[chan].trigger_release();
 
 		// S-MU2000: 1 声の中身を追う（--dump-dac のとき、決めた声だけ）
-		m_filter[chan].set_lfo_offset(lfo.get_filter(m_peg_rate[chan] & 0x7f));
+		m_filter[chan].set_lfo_offset(lfo.get_filter(m_peg_rate[chan] & 0xff));
 		s32 sample2 = m_filter[chan].step(sample1, m_filter_cur[chan], m_filter2_cur[chan], m_a4000_wave_port);
 		s32 sample3 = m_iir1[chan].step(sample2);
 		s32 sample4 = volume_apply(m_envelope[chan].step(m_meg->m_sample_counter) + lfo.get_amplitude(), sample3);
@@ -2931,7 +2947,9 @@ void swp30_device::peg_step(int chan)
 	// OS V1.22 sets it on every rate it writes; its PEG ATTACK 10 / 20 / 30 / 63 (rates 0x3B / 0x23 / 0x0B / 0x00)
 	// then take 11 / 89 / 711 / 1962 ms for its -199 cent start, as the owner's RS7000 does (RS7007 docs/PEG.md);
 	// with 16 steps down they took four times as long. tarboh's -16 (MU2000 voices) stays for writes without the bit
-	const int rate = int((m_peg_rate[chan] >> 8) & 0x7f) - (BIT(m_peg_rate[chan], 15) ? 0 : 16);
+	// A4000 patch: the A4000's firmware sets bit 15 only for "pitch mod phase invert", so it must not speed up its PEG
+	const bool fast = BIT(m_peg_rate[chan], 15) && !m_a4000_wave_port;
+	const int rate = int((m_peg_rate[chan] >> 8) & 0x7f) - (fast ? 0 : 16);
 	const s32 step = m_envelope[chan].level_step(rate, m_meg->m_sample_counter);
 	if(cur < target) {
 		cur += step;
