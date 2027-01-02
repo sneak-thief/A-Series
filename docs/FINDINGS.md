@@ -1021,3 +1021,58 @@ parameter ("Program Ch 1" to "Program Ch 16") for each MIDI channel and turns a 
 channel and at its sample.  Checked with `aseries_vst3_host`: programs 5, 17 and 128 sent on channels 1, 3 and 16 reach the
 sampler as C0 04, C2 10 and CF 7F.  AU and CLAP pass the message itself.  Whether a DAW forwards program change to VST3 at
 all is the DAW's business (Ableton Live long did not).
+
+## 44. Filter saturation at high resonance (2027-01-02)
+
+A user reported wave folding at high resonance: saw up, LowPass2 or HiPass2, cutoff 22, Q/Width 30, filter gain -31,
+filter EG attack 98, decay 42, release 127, attack level 127, other levels 0.  A real A4000 playing the same flat-tops.
+
+* The filter's states are 32 bits wide and the resonance drove its output past 2^26, where `volume_apply`'s
+  `sample << 5` overflowed: the output jumped to the opposite sign.
+* On the unit, everything below the flat tops is a constant 15 dB under the emulator (recording gain), and the tops are at
+  one level, which is 2^24 at the filter's output.  Clamping there reproduces the flat tops and their slight tilt (the
+  output's AC coupling).  Clamping the filter's states at 2^24 instead matched the recording less well.
+
+Not settled: whether the limit sits before or after the filter gain.  This recording (gain -31) cannot tell; the same
+sound at filter gain 0 would.
+
+## 45. Fast filter envelopes against a real A4000 (2027-01-02)
+
+The firmware writes the envelope rate itself as the glide code.  The user recorded every rate from 64 to 127 on a
+resonant LowPass1 (saw).  A model of the filter fed with the unit's own unfiltered saw reproduces each
+note, and was fitted for the glide's step (the same fit on the emulator's render returns its own speeds).
+
+* **[V]** With r = (8+m) << (e+1), in units of 1/65536 cutoff step a sample: r up to code 0x48, 2r - 8192 above it
+  (x1.11 at code 73, x1.5 at 80, x1.83 at 92, x1.97 at 112).  Decay follows the same law.
+* **[V]** No faster than 16 steps a sample (codes 121-127).  15.5 fits nearly as well.  Controller jumps are written with code 0x7f, so they now take
+  twice as long as before; the unit's jumps could not be timed well enough to confirm that separately.
+
+## 46. The filter EG's "arrived" flag against a real A4000 (2027-01-02)
+
+BandPass with a filter EG dipped in level at the top of the attack, and stayed brighter than the unit.  The firmware
+writes the next stage only when the chip says the glide has arrived, and the core waited for both cutoffs.  BandPass's
+high-pass sits at 0x800 below 0 at cutoff - width = 0, so it had 3576 steps to go where the low-pass had 144.
+
+* **[V]** Only filter 1 is waited for.  Noise through BandPass (cutoff 48, width 24, level 63, rates 34 and 52): 4.7-4.9
+  dB rms off before, 0.15-0.36 now; the other types' sweeps render the same as before.  This was also section 41's
+  BandPass roll-off at the top of an envelope sweep.
+* **[V]** That holds when filter 1 has nowhere to go (cutoff + width already at the top): the unit's high-pass does not
+  audibly move, where waiting for it swept the level down by up to 22 dB.
+
+## 47. Filter cutoff limits at the top against a real A4000 (2027-01-02)
+
+A model of the stages fed with the unit's unfiltered noise matches every recorded setting to 0.01-0.5 dB when the
+cutoff is the only unknown.
+
+* **[V]** BandPass's stages (no resonance) never pass field 0x780 (F = 1.008).  Our firmware writes 0x790.  With the
+  limit the 11 BandPass settings it touches go from 0.56 to 0.07 dB rms on average; no other setting changes.
+* **[?]** Chip or firmware: the unit behaves the same either way.  See the next point.
+* **[?]** Not fixed.  The firmware (routine at 0x169d1a) limits resonant cutoffs by resonance with one of two tables,
+  0x1ce74c or 0x1ce78c, chosen by bit 13 of the word for slot 02.  The unit always follows 0x1ce74c (0x760 at Q 0, 0x7b0
+  at Q 16, 0x760 at Q 31).  Ours takes 0x1ce78c for LowPass1, HiPass1 and the other types with that bit set, which is
+  up to 6 dB off for LowPass1 and 16 dB for HiPass1 at cutoffs 112-127.  At Q 0 the unit sits above what ours writes, so
+  a limit in the chip cannot explain all of it.  A different OS version on the unit would; not checked.
+* **[?]** On the internal saw, BandPass notes still differ above 3.6 kHz, about the same at cutoffs far below the limit.
+* **[V]** The unit's analog output does not explain that: on unfiltered noise it is within 0.2 dB of the emulator up to
+  10 kHz, 0.4 dB at 14 kHz and 1.1 dB at 20 kHz.  The saw differs by 4 dB at 10-14 kHz and 13 dB at 14-16 kHz.
+* **[?]** The saw plays transposed and the noise at its own pitch, so the chip's interpolation is a suspect.  Not tested.

@@ -1184,6 +1184,15 @@ void swp30_device::filter_block::keyon(u32 &cur, s32 &cur2)
 	update_cutoffs();
 }
 
+// A4000 patch: the glide's step for a code, e.m = code >> 3 . code & 7.  r = (8+m) << (e+1) up to code 0x48; above it
+// 2r - 8192 (twice the slope, continuous at 0x48), and never more than 16 cutoff steps a sample.  Measured on a real
+// A4000 at every code from 0x40 to 0x7f (docs/FINDINGS.md 45).
+static u32 a4000_glide_rate(u32 code)
+{
+	const u32 r = (8 + (code & 7)) << ((code >> 3) + 1);
+	return code <= 0x48 ? r : std::min<u32>(2 * r - 0x2000, 16 << 16);
+}
+
 // A4000 patch: on the A-series' SWP30B both cutoffs glide at (8+m) << (e+1): half filter 1's rate on the MU2000, and filter 2
 // at the same rate as filter 1, not 1.5 times it.  Measured on a real A5000 (factory demo disk 1, program FltrRmix,
 // sample LoopFilter2: codes 0x22 down and 0x1e up take 3.1 s and 4.4 s over 673 cutoff steps, with a sharp turn between).
@@ -1196,7 +1205,7 @@ s32 swp30_device::filter_block::step(s16 input, u32 &cur, s32 &cur2, bool a4000)
 	const u32 target = u32(m_filter_1_a & 0x7ff) << 16;
 	if(cur != target) {
 		const u32 code = (m_level_1 >> 8) & 0x7f;
-		const u32 r = (8 + (code & 7)) << ((code >> 3) + (a4000 ? 1 : 2));
+		const u32 r = a4000 ? a4000_glide_rate(code) : (8 + (code & 7)) << ((code >> 3) + 2);
 		if(cur < target)
 			cur = target - cur <= r ? target : cur + r;
 		else
@@ -1211,7 +1220,7 @@ s32 swp30_device::filter_block::step(s16 input, u32 &cur, s32 &cur2, bool a4000)
 	if(cur2 != target2) {
 		const u32 code = (m_level_2 >> 8) & 0x7f;
 		// (A4000 patch: on the SWP30B the factor is 1, at half the MU2000's filter 1 rate: see above)
-		const s32 r = a4000 ? s32((8 + (code & 7)) << ((code >> 3) + 1)) : s32(((8 + (code & 7)) << ((code >> 3) + 2)) * 3 / 2);
+		const s32 r = a4000 ? s32(a4000_glide_rate(code)) : s32(((8 + (code & 7)) << ((code >> 3) + 2)) * 3 / 2);
 		if(cur2 < target2)
 			cur2 = target2 - cur2 <= r ? target2 : cur2 + r;
 		else
@@ -1309,6 +1318,14 @@ s32 swp30_device::filter_block::step(s16 input, u32 &cur, s32 &cur2, bool a4000)
 		}
 	}
 
+	// A4000 patch: the filter's output saturates at 2^24 (18 dB above a full-scale input), before the levels of slots 01
+	// and 03.  Measured on a real A4000 (saw up, LowPass2 and HiPass2, Q/Width 30, filter gain -31, envelope sweep):
+	// the unit flat-tops at this level.  Without it the resonance grew until the level scaling overflowed and folded.
+	if(s_a4000) {
+		y0 = std::clamp<s32>(y0, -0x1000000, 0xffffff);
+		y1out = std::clamp<s32>(y1out, -0x1000000, 0xffffff);
+	}
+
 	s32 result = volume_apply(m_level_1, parallel ? y1out : input << 6) + volume_apply(m_level_2, y0);
 	// RS7000 patch: the block's output saturates at 24 bits signed (+-2^23 in the 16.6 scale, 12 dB above a full-scale
 	// input), like the IIR1 block after it.  Measured: the owner's resampling of TESTFILT (BPF12D, C3 saw, 7 resonances
@@ -1381,6 +1398,12 @@ void swp30_device::filter_block::update_cutoffs()
 			const double top = scaled_band ? 4.0 - 2.0 * q : std::sqrt(q * q + 4.0) - q;
 			const s64 fmax = s64(top * 0.97 * 65536.0);
 			f = std::min(f, fmax);
+			// A4000 patch: a stage without resonance goes no higher than cutoff field 0x780 (F = 1.008).  Only
+			// BandPass has such stages, and the firmware sends them up to 0x790.  Measured on a real A4000 (noise
+			// through BandPass at cutoffs up to 127); whether its chip or its firmware holds it there is not known
+			// (docs/FINDINGS.md 47).
+			if(s_a4000 && !BIT(a, 12))
+				f = std::min<s64>(f, coef_a4000(0x780));
 		} else
 			f = std::min<s64>(f, 0x10000);
 		return s32(f);
@@ -1439,7 +1462,8 @@ s32 swp30_device::filter_block::volume_apply(u8 level, s32 sample)
 
 	s32 e = level >> 4;
 	s32 m = level & 0xf;
-	return ((sample << 5) - (sample * m)) >> (e+5);
+	// A4000 patch: in 64 bits: a resonant peak above 2^26 overflowed (sample << 5) and came out with the opposite sign
+	return s32((s64(sample) * (32 - m)) >> (e+5));
 }
 
 
@@ -3307,9 +3331,9 @@ bool swp30_device::stage_reached(int chan, int port) const
 	case 4:
 		return m_peg_reached[chan] != 0;
 	case 2:
-		// the filter glide: both stages where they were sent (filter_block::step)
-		return m_filter_cur[chan] == u32(m_filter[chan].m_filter_1_a & 0x7ff) << 16 &&
-			m_filter2_cur[chan] == filter_block::filter_2_target(m_filter[chan].m_filter_2_a);
+		// the filter glide: filter 1 where it was sent.  Filter 2 is not waited for, even when filter 1 had nowhere to go:
+		// a real A4000 writes the decay as soon as filter 1 is there (docs/FINDINGS.md 46)
+		return m_filter_cur[chan] == u32(m_filter[chan].m_filter_1_a & 0x7ff) << 16;
 	}
 	return false;
 }

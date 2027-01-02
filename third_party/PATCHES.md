@@ -75,3 +75,11 @@ RS7007's RS7000 (SWP30B) calibrations, not upstream's.  On top of it:
   step 1 (in what was struct padding, so saved states are unchanged), sample & hold takes a value 8 times a cycle, a square
   pitch LFO starts high, bit 15 of slot 0x0B inverts the pitch LFO (and no longer speeds up the pitch EG) and bit 7 the
   filter LFO.
+* `swp30.cpp`, "A4000 patch" (docs/FINDINGS.md 44): with the A4000 wave port, the filter's output saturates at 2^24, and
+  the level scaling after it is done in 64 bits (it overflowed and folded the wave at high resonance).
+* `swp30.cpp`, "A4000 patch" (docs/FINDINGS.md 45): with the A4000 wave port, both cutoff glides run at 2r - 8192 above
+  code 0x48 (r = (8+m) << (e+1)), no faster than 16 steps a sample.
+* `swp30.h` / `swp30.cpp`, "A4000 patch": the filter EG's "arrived" flag (port 2 of 0x24E) follows filter 1 alone
+  (docs/FINDINGS.md 46).
+* `swp30.cpp`, "A4000 patch" (docs/FINDINGS.md 47): with the A4000 wave port, a Chamberlin stage without resonance goes
+  no higher than cutoff field 0x780.
